@@ -1,0 +1,7 @@
+name: WaveDogNeuralFallback
+version: 1.0.0
+main: local.wavedog.neural.NeuralFallback
+api-version: '1.21'
+commands:
+  wdneural:
+    permission: wavedog.control

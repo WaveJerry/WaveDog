@@ -1,0 +1,17 @@
+name: WaveDogCommand
+main: local.wavedog.command.WaveDogCommandPlugin
+version: 1.0.0
+api-version: '1.21'
+softdepend: [PvPArenaAI]
+commands:
+  wavedog:
+    description: WaveDog duel control
+    usage: /wavedog duel <player> | stop | status
+    permission: wavedog.control
+  wavedog_test:
+    description: Original WaveDog test controller
+    permission: wavedog.control
+
+permissions:
+  wavedog.control:
+    default: op

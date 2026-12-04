@@ -1,0 +1,13 @@
+{
+  "name": "wavedog-dual-brain-prototype",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "test": "node test-dual-policy.js && node test-checkpoint.js && node test-import-last-gru.js",
+    "seed": "node create-seed.js"
+  },
+  "dependencies": {
+    "@tensorflow/tfjs": "^4.22.0"
+  }
+}

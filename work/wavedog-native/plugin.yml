@@ -1,0 +1,11 @@
+name: WaveDogNativeControl
+main: local.wavedog.nativecontrol.NativeControl
+version: 0.1.0
+api-version: '1.21.11'
+softdepend: [PunengbhoProtocolCore, WaveDogSonCore, WaveDogBrotherCore, WaveDogFatherCore, WaveDogSisterCore, AuthMe, WaveDogArenaEntry, WaveDogNeuralFallback]
+commands:
+  wdnative:
+    permission: wavedog.control
+permissions:
+  wavedog.control:
+    default: op

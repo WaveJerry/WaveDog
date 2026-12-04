@@ -1,0 +1,10 @@
+name: WaveDogSonCore
+main: local.wavedog.son.WaveDogSonCore
+version: 1.0.0
+api-version: '1.21'
+depend: [PunengbhoProtocolCore]
+commands:
+  wavedogson:
+    description: Independent WaveDogson protocol player
+    aliases: [wavedog_son]
+    permission: wavedog.control

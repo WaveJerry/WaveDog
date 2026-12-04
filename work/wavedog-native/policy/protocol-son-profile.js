@@ -1,0 +1,1 @@
+"use strict";module.exports=Object.freeze({"id":"A","name":"axe-short-recovery","axeSpacing":true,"shieldScript":false,"retreatMode":"short-ground","punishmentShieldMode":true,"bGuardActions":true,"requireAxeBeforeSword":true,"unifiedShortPhases":true,"bowSynchronization":false,"crossbowSynchronization":true,"legacySwordFallback":true,"rangedShieldOnly":true});

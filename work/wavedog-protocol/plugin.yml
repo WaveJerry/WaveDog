@@ -1,0 +1,11 @@
+name: WaveDogProtocolCore
+main: local.wavedog.protocol.ProtocolCore
+version: 1.0.0
+api-version: '1.21'
+softdepend: [AuthMe, WaveDogCommand, PvPFrameRecorder]
+commands:
+  wdcore:
+    permission: wavedog.control
+permissions:
+  wavedog.control:
+    default: op

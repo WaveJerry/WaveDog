@@ -1,0 +1,11 @@
+name: WaveDogFastProbe
+version: 1.0.0
+main: local.wavedog.probe.FastProbe
+api-version: '1.21'
+depend: [WaveDogNativeControl]
+commands:
+  wdprobe:
+    permission: wavedog.probe.admin
+permissions:
+  wavedog.probe.admin:
+    default: op

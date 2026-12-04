@@ -1,0 +1,11 @@
+name: WaveDogArenaGuard
+main: local.wavedog.arenaguard.ArenaGuard
+version: 1.0.0
+api-version: '1.21'
+depend: [PunengbhoProtocolCore, WaveDogSonCore, WaveDogArenaEntry]
+softdepend: [WaveDogBrotherCore, WaveDogFatherCore, WaveDogSisterCore]
+commands:
+  wdarenaguard:
+    description: Main arena terrain preservation and round cleanup
+    permission: wavedog.control
+    usage: /wdarenaguard status | on | off | clean

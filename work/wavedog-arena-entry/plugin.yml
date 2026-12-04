@@ -1,0 +1,9 @@
+name: WaveDogArenaEntry
+main: local.wavedog.entry.ArenaEntry
+version: 1.0.0
+api-version: '1.21'
+depend: [WaveDogProtocolCore]
+commands:
+  wdarena:
+    description: 场内自行挑战 WaveDog
+    usage: /wdarena join | status

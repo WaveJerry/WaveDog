@@ -1,0 +1,22 @@
+{
+  "files": {
+    "protocol-ground-son-brain.js": "d7658207227fd6bce481ace0a493e5fe810118fd7d7e5288361895ff33c7939f",
+    "protocol-unified-son-brain.js": "c36a28aad7440a9a51e8dc0bfc8fba72eaee0f686127b4fafd9c51e8fecfac61",
+    "protocol-legacy86-threat.js": "362b16a81e64df6844d39885dcffd1159904991448d0ed9454d7daf6842f8259",
+    "protocol-legacy86-ranged.js": "4f40bb8a0901e3a38749316b5a13c7098f7f35f424a879b898c76ee8f107cc15",
+    "wavedog-arrow-predictor.js": "e7a51339443b14f5290479877f829317225ef12f13b9c521b6ee0e226aaeaa2b",
+    "protocol-legacy86-route.js": "d0961e6964fc7d759b6d6b0b0630c8d33ebca07c223dc6a77b28792fa79bcbb3",
+    "protocol-ranged-aim.js": "0141204561df11426f0c3e711b78a17c8a92060df6a115b9399c03c9c8a357c6",
+    "ground-son-critical.cjs": "130b654f8d0f1d6e68c4d5fb204416d2ad3809c7b3640fa48d6858fcd6c7a2e2",
+    "protocol-son-shield-script.js": "38d66cf428f4bd86e0faf139ae661ccc89da1d79c594a41210fe68bb1b0c46f3",
+    "protocol-pilot-mechanical-brain.js": "60cbc887476b3e097b75499e6bcd462b27f4cd40672bc1cfe742e9ffb9dc5e90",
+    "protocol-mechanical-math.js": "8806824bf609eed3b57f8764c525e34f6aa1f54396fe675481f0ac3b3d986994",
+    "protocol-son-profile.js": "c087be9ac0b8e909d918a5cf1d068f56902a75a085107ba3bbb3f562afa8a23d",
+    "protocol-father-brain.js": "79007b1f1c6908b8eccf5735527ab7db2b67837f0ada5256208ae02d4567f762",
+    "protocol-sister-brain.js": "82aa845ee20d8c3140e9c9f8201cfdf5855c8cade94f00c8c9d8dcd1376f1c1c",
+    "live-arrow-route.cjs": "75715933711cc01528fd363da065c3397c9897d621bf22dd1650c76f1c6e3180"
+  },
+  "sha256": "3dfab2c7a8f6feb7444003344ff3c88d7d7f5051aca566a0358d3c7f538a6c49",
+  "bootstrapSha256": "20851eecdab383728fd75925f83b9c1c944f9180fdd18234456c58bdb21ce7b4",
+  "previousSha256": "69714a58a797f68324d903d4ed5dd626657a85af1dc9a4e4bac0252b8b698f27"
+}

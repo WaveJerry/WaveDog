@@ -1,35 +1,36 @@
-# Minecraft-PVP-AI-bot----WaveDog
-我的世界高版本pvp的AI机器人 Minecraft pvp AI bot robot Wavedog
-将机器人装到服务器
-1. 准备服务器环境：Windows x64、Paper 1.21.11、Java 21 和 Node.js。
-2. 例如解压到 E:\WaveDog，在PowerShell中运行：
-   Set-Location -LiteralPath 'E:\WaveDog\work\pvp-dual-brain'
-   npm.cmd ci --omit=dev
-3. 复制插件。 关闭目标服，把解压后 plugins 里的 JAR 和配置目录一起复制到目标服的 plugins。解压出来的 work 留在 E:\WaveDog。
-4. 修改启动命令。 在原来的-jar 前加上这两个参数，路径换成目标机上的实际路径：
-   "-Dwavedog.workspace=E:\WaveDog" "-Dwavedog.node=E:\node\node.exe"
-5. 自己准备竞技场。启动后，在服务端控制台运行 wdnative status 和 wdneural，确认四只机器人在线、模型显示 ready: true。然后在游戏里用 /<输入机器人的名字> duel <输入你的游戏名> 开局。
+# WaveDog
 
+WaveDog 是一套《我的世界》Java 版 PvP 训练机器人。机器人在 Paper 服务端运行，读取服务端位置、碰撞箱和战斗事件，按不同套件练习盾斧、剑斗、UHC、水晶和重锤。
 
-附带小体积AI机器人玩家对话：我的世界游戏内基于pvp机器人内置transformer系统的小语言transformer。
-感受transformer,我设想应该这样，
-向量对应动作战斗状态环境等各种之前近身剑斗transformer以及感受trans（二者感受的东西相同甚至感受trans更多）乃至玩家发的消息等各种游戏中需要感受的东西，
-同时向量对应自己要输出的字或单词短语（语素），那样可以说出更多样化的语言。
-  logits(input){
-    const {son,pvp,event,persona} = input
-    const batch = son.shape[0]
-    if(JSON.stringify(son.shape.slice(1))!==JSON.stringify([HISTORY,SON_WIDTH])
-      ||JSON.stringify(pvp.shape)!==JSON.stringify([batch,HISTORY,PVP_WIDTH])
-      ||JSON.stringify(event.shape)!==JSON.stringify([batch,HISTORY,EVENT_WIDTH])
-      ||JSON.stringify(persona.shape)!==JSON.stringify([batch,PERSONA_WIDTH]))
-      throw Error('invalid perception vector shapes')
-    const tokens = tf.stack([this.son.apply(son),this.pvp.apply(pvp),this.event.apply(event)],2)
-      .reshape([batch,HISTORY*3,this.config.width])
-    const sequence = tf.add(tf.concat([this.cls.tile([batch,1,1]),
-      this.persona.apply(persona).reshape([batch,1,this.config.width]),tokens],1),this.position)
-    let state=sequence
-    for(const block of this.blocks)state=block.apply(state)
-    const summary=state.slice([0,0,0],[batch,1,this.config.width]).reshape([batch,this.config.width])
-    const latest=event.slice([0,HISTORY-1,0],[batch,1,EVENT_WIDTH]).reshape([batch,EVENT_WIDTH])
-    return tf.add(this.head.apply(summary),this.eventHead.apply(latest))
-  }
+**[下载 Releases](https://github.com/WaveJerry/WaveDog/releases)** · **[下载与安装](docs/安装.md)** · **[源码与模型](docs/源码.md)**
+
+| 机器人 | 套件 | 可练习的内容 |
+| --- | --- | --- |
+| WaveDog | 盾斧 | 控距、破盾、盾反、弩同步 |
+| WaveDogBrother | 剑 | 逼近后的控距、贴身剑斗 |
+| WaveDogSon | UHC | 剑斗、蛛网和水岩浆操作、方块防箭 |
+| WaveDogFather | 水晶 | 水晶和重生锚、爆炸伤害和地形判断 |
+| WaveDogSister | 重锤 | 风弹上传、鞘翅接近、落锤和安全落地 |
+
+人数按下载包而定。盾斧包的清单为 `WaveDog` 和 `WaveDogSon`，完整家族的能力见上表。
+
+## 怎么运作
+
+Son 根据服务端观测选择走位、出刀和副手动作。符合交接条件时，冻结的 GRU–GTrXL 模型为贴身剑斗提出动作。可选的 Tiny Language Transformer 把战况和聊天上下文编码为向量，按词元生成游戏内台词。
+
+五个机器人共用服务端探测器，目标频率为 **1000 Hz**。正在对战的机器人按同一时钟采样。Paper 主线程负载会影响实际采样率，位置与动作仍按原生游戏刻结算。
+
+## 安装概览
+
+1. 准备 **Windows x64、Paper 1.21.11、Java 21 和 Node.js**，下载你要练习的套件包。
+2. 解压后先读包内说明，在 `work/pvp-dual-brain` 安装 Node 依赖，再按说明放置 `plugins`、配置和竞技场地图。
+3. 启动服务器，检查该包 `manifest.json` 的 `actors` 是否上线，再用竞技场按钮或该套件的指令开局。[详细步骤](docs/安装.md)
+
+## 已知限制
+
+- 极限控距取决于双方运动、墙边空间、武器蓄力和服务器 tick，实战仍可能被抢先手。
+- 盾牌冷却和近距离射击会压缩躲箭窗口。空中、贴墙和连续弹道需要分别验收。
+- 下载包用于运行冻结策略。续训和复现实验曲线需要另外发布训练检查点、数据及训练配置。
+- 这个仓库提供源码快照和校验工具。[源码说明](docs/源码.md)列出依赖与当前构建覆盖范围。
+
+作者 [WaveJerry Zhou](https://github.com/WaveJerry) · [许可证](LICENSE) · [第三方致谢](THIRD_PARTY_NOTICES.md)

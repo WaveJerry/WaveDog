@@ -1,0 +1,10 @@
+name: WaveDogSisterCore
+main: local.wavedog.punengbho.PunengbhoCore
+version: 1.0.0
+api-version: '1.21'
+softdepend: [AuthMe, PvPFrameRecorder]
+commands:
+  wavedogsister:
+    description: WaveDogSister mace PvP duel
+    permission: wavedog.control
+    usage: /wavedogsister duel <player> | stop | status
