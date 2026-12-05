@@ -1,0 +1,326 @@
+{
+  "player": [
+    {
+      "slot": 39,
+      "stack": "minecraft:netherite_helmet[minecraft:unbreakable={},minecraft:enchantments={\"minecraft:mending\":1,\"minecraft:respiration\":3,\"minecraft:aqua_affinity\":1,\"minecraft:protection\":4,\"minecraft:unbreaking\":3}]",
+      "count": 1
+    },
+    {
+      "slot": 38,
+      "stack": "minecraft:netherite_chestplate[minecraft:unbreakable={},minecraft:enchantments={\"minecraft:mending\":1,\"minecraft:unbreaking\":3,\"minecraft:protection\":4}]",
+      "count": 1
+    },
+    {
+      "slot": 37,
+      "stack": "minecraft:netherite_leggings[minecraft:unbreakable={},minecraft:enchantments={\"minecraft:swift_sneak\":3,\"minecraft:blast_protection\":4,\"minecraft:unbreaking\":3,\"minecraft:mending\":1}]",
+      "count": 1
+    },
+    {
+      "slot": 36,
+      "stack": "minecraft:netherite_boots[minecraft:unbreakable={},minecraft:enchantments={\"minecraft:mending\":1,\"minecraft:feather_falling\":4,\"minecraft:protection\":4,\"minecraft:depth_strider\":3,\"minecraft:unbreaking\":3}]",
+      "count": 1
+    },
+    {
+      "slot": 40,
+      "stack": "minecraft:totem_of_undying",
+      "count": 1
+    },
+    {
+      "slot": 10,
+      "stack": "minecraft:netherite_spear[minecraft:unbreakable={},minecraft:enchantments={\"minecraft:vanishing_curse\":1,\"minecraft:unbreaking\":3,\"minecraft:sharpness\":5,\"minecraft:lunge\":3,\"minecraft:knockback\":1}]",
+      "count": 1
+    },
+    {
+      "slot": 11,
+      "stack": "minecraft:totem_of_undying",
+      "count": 1
+    },
+    {
+      "slot": 12,
+      "stack": "minecraft:totem_of_undying",
+      "count": 1
+    },
+    {
+      "slot": 13,
+      "stack": "minecraft:totem_of_undying",
+      "count": 1
+    },
+    {
+      "slot": 14,
+      "stack": "minecraft:totem_of_undying",
+      "count": 1
+    },
+    {
+      "slot": 15,
+      "stack": "minecraft:totem_of_undying",
+      "count": 1
+    },
+    {
+      "slot": 16,
+      "stack": "minecraft:ender_pearl",
+      "count": 16
+    },
+    {
+      "slot": 17,
+      "stack": "minecraft:ender_pearl",
+      "count": 16
+    },
+    {
+      "slot": 20,
+      "stack": "minecraft:totem_of_undying",
+      "count": 1
+    },
+    {
+      "slot": 21,
+      "stack": "minecraft:totem_of_undying",
+      "count": 1
+    },
+    {
+      "slot": 22,
+      "stack": "minecraft:totem_of_undying",
+      "count": 1
+    },
+    {
+      "slot": 23,
+      "stack": "minecraft:totem_of_undying",
+      "count": 1
+    },
+    {
+      "slot": 24,
+      "stack": "minecraft:totem_of_undying",
+      "count": 1
+    },
+    {
+      "slot": 26,
+      "stack": "minecraft:ender_pearl",
+      "count": 16
+    },
+    {
+      "slot": 27,
+      "stack": "minecraft:shield[minecraft:enchantments={\"minecraft:mending\":1,\"minecraft:unbreaking\":3}]",
+      "count": 1
+    },
+    {
+      "slot": 28,
+      "stack": "minecraft:mace[minecraft:unbreakable={},minecraft:enchantments={\"minecraft:mending\":1,\"minecraft:density\":5,\"minecraft:wind_burst\":3,\"minecraft:unbreaking\":3}]",
+      "count": 1
+    },
+    {
+      "slot": 29,
+      "stack": "minecraft:netherite_pickaxe[minecraft:unbreakable={},minecraft:enchantments={\"minecraft:mending\":1,\"minecraft:efficiency\":5,\"minecraft:silk_touch\":1,\"minecraft:unbreaking\":3}]",
+      "count": 1
+    },
+    {
+      "slot": 32,
+      "stack": "minecraft:totem_of_undying",
+      "count": 1
+    },
+    {
+      "slot": 33,
+      "stack": "minecraft:firework_rocket[minecraft:fireworks={\"flight_duration\":3}]",
+      "count": 64
+    },
+    {
+      "slot": 34,
+      "stack": "minecraft:elytra[minecraft:enchantments={\"minecraft:mending\":1,\"minecraft:unbreaking\":3}]",
+      "count": 1
+    },
+    {
+      "slot": 35,
+      "stack": "minecraft:ender_pearl",
+      "count": 16
+    },
+    {
+      "slot": 0,
+      "stack": "minecraft:netherite_sword[minecraft:unbreakable={},minecraft:enchantments={\"minecraft:mending\":1,\"minecraft:sweeping_edge\":3,\"minecraft:looting\":3,\"minecraft:sharpness\":5,\"minecraft:unbreaking\":3,\"minecraft:knockback\":1}]",
+      "count": 1
+    },
+    {
+      "slot": 1,
+      "stack": "minecraft:netherite_axe[minecraft:unbreakable={},minecraft:enchantments={\"minecraft:mending\":1,\"minecraft:efficiency\":5,\"minecraft:sharpness\":5,\"minecraft:silk_touch\":1,\"minecraft:unbreaking\":3}]",
+      "count": 1
+    },
+    {
+      "slot": 2,
+      "stack": "minecraft:golden_apple",
+      "count": 64
+    },
+    {
+      "slot": 3,
+      "stack": "minecraft:end_crystal",
+      "count": 64
+    },
+    {
+      "slot": 4,
+      "stack": "minecraft:obsidian",
+      "count": 64
+    },
+    {
+      "slot": 5,
+      "stack": "minecraft:totem_of_undying",
+      "count": 1
+    },
+    {
+      "slot": 6,
+      "stack": "minecraft:glowstone",
+      "count": 64
+    },
+    {
+      "slot": 7,
+      "stack": "minecraft:respawn_anchor",
+      "count": 64
+    },
+    {
+      "slot": 8,
+      "stack": "minecraft:ender_pearl",
+      "count": 16
+    },
+    {
+      "slot": 25,
+      "stack": "minecraft:obsidian",
+      "count": 64
+    }
+  ],
+  "bot": [
+    {
+      "slot": 0,
+      "stack": "minecraft:netherite_sword[enchantments={sharpness:5,knockback:1},unbreakable={}]",
+      "count": 1
+    },
+    {
+      "slot": 1,
+      "stack": "minecraft:obsidian",
+      "count": 64
+    },
+    {
+      "slot": 2,
+      "stack": "minecraft:end_crystal",
+      "count": 64
+    },
+    {
+      "slot": 3,
+      "stack": "minecraft:netherite_axe",
+      "count": 1
+    },
+    {
+      "slot": 4,
+      "stack": "minecraft:golden_apple",
+      "count": 64
+    },
+    {
+      "slot": 5,
+      "stack": "minecraft:respawn_anchor",
+      "count": 64
+    },
+    {
+      "slot": 6,
+      "stack": "minecraft:glowstone",
+      "count": 64
+    },
+    {
+      "slot": 7,
+      "stack": "minecraft:ender_pearl",
+      "count": 16
+    },
+    {
+      "slot": 8,
+      "stack": "minecraft:totem_of_undying",
+      "count": 1
+    },
+    {
+      "slot": 9,
+      "stack": "minecraft:tipped_arrow",
+      "count": 64
+    },
+    {
+      "slot": 36,
+      "stack": "minecraft:netherite_boots[enchantments={feather_falling:4,protection:4},unbreakable={}]",
+      "count": 1
+    },
+    {
+      "slot": 37,
+      "stack": "minecraft:netherite_leggings[enchantments={blast_protection:4},unbreakable={}]",
+      "count": 1
+    },
+    {
+      "slot": 38,
+      "stack": "minecraft:netherite_chestplate[enchantments={protection:4},unbreakable={}]",
+      "count": 1
+    },
+    {
+      "slot": 39,
+      "stack": "minecraft:netherite_helmet[enchantments={protection:4},unbreakable={}]",
+      "count": 1
+    },
+    {
+      "slot": 40,
+      "stack": "minecraft:totem_of_undying",
+      "count": 1
+    },
+    {
+      "slot": 10,
+      "stack": "minecraft:totem_of_undying",
+      "count": 1
+    },
+    {
+      "slot": 11,
+      "stack": "minecraft:totem_of_undying",
+      "count": 1
+    },
+    {
+      "slot": 12,
+      "stack": "minecraft:totem_of_undying",
+      "count": 1
+    },
+    {
+      "slot": 13,
+      "stack": "minecraft:totem_of_undying",
+      "count": 1
+    },
+    {
+      "slot": 14,
+      "stack": "minecraft:totem_of_undying",
+      "count": 1
+    },
+    {
+      "slot": 15,
+      "stack": "minecraft:totem_of_undying",
+      "count": 1
+    },
+    {
+      "slot": 16,
+      "stack": "minecraft:totem_of_undying",
+      "count": 1
+    },
+    {
+      "slot": 17,
+      "stack": "minecraft:totem_of_undying",
+      "count": 1
+    },
+    {
+      "slot": 18,
+      "stack": "minecraft:totem_of_undying",
+      "count": 1
+    },
+    {
+      "slot": 19,
+      "stack": "minecraft:totem_of_undying",
+      "count": 1
+    },
+    {
+      "slot": 20,
+      "stack": "minecraft:totem_of_undying",
+      "count": 1
+    },
+    {
+      "slot": 22,
+      "stack": "minecraft:netherite_pickaxe[minecraft:unbreakable={},minecraft:enchantments={\"minecraft:mending\":1,\"minecraft:efficiency\":5,\"minecraft:silk_touch\":1,\"minecraft:unbreaking\":3}]",
+      "count": 1
+    },
+    {
+      "slot": 25,
+      "stack": "minecraft:obsidian",
+      "count": 64
+    }
+  ]
+}

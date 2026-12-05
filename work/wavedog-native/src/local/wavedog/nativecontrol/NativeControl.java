@@ -21,6 +21,7 @@ import org.bukkit.craftbukkit.CraftWorld;
 import org.bukkit.craftbukkit.entity.CraftPlayer;
 import org.bukkit.entity.*;
 import org.bukkit.event.*;
+import org.bukkit.event.block.BlockDropItemEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.entity.*;
 import org.bukkit.event.player.*;
@@ -285,7 +286,10 @@ public final class NativeControl extends JavaPlugin implements Listener {
         row.put("backend","server-native");row.put("matchId",a.match);row.put("policySha256",policySha);a.frames.add(row);
         Map<String,Object> actual;a.executing=true;
         try{actual=execute(a,target,plan.getAsJsonObject("command"),tick);}finally{a.executing=false;}
-        row.put("actual",actual);policy.applied(a.name,plan.getAsJsonObject("command"),actual,tick);
+        row.put("actual",actual);
+        var command=plan.getAsJsonObject("command");
+        if(!flag(command,"fatherSword")||"sword".equals(actual.get("fatherControl")))
+            policy.applied(a.name,command,actual,tick);
         for(var receipt:a.deferredReceipts)policy.receipt(a.name,receipt,tick);a.deferredReceipts.clear();decisions++;
         if(dialogue!=null)dialogue.offer(a,row);
         long finished=System.nanoTime();var timing=new LinkedHashMap<String,Object>();
@@ -560,6 +564,8 @@ public final class NativeControl extends JavaPlugin implements Listener {
     static String string(JsonObject object,String key,String fallback){return object.has(key)&&!object.get(key).isJsonNull()?object.get(key).getAsString():fallback;}
     boolean offhand(Actor a,Material type){
         var inv=a.player().getInventory();if(inv.getItemInOffHand().getType()==type)return true;
+        if(inv.getItemInOffHand().getType()==Material.TOTEM_OF_UNDYING
+            &&(a.name.equals("WaveDogFather")||a.name.equals("WaveDogSon")))return false;
         for(int slot=0;slot<36;slot++){var item=inv.getItem(slot);if(item!=null&&item.getType()==type){
             a.handle.stopUsingItem();var old=inv.getItemInOffHand();inv.setItemInOffHand(item);inv.setItem(slot,old);return true;}}
         return false;
@@ -807,17 +813,12 @@ public final class NativeControl extends JavaPlugin implements Listener {
         if(eating&&father){
             heading=CrystalActions.appleBlastHeading(a,target);
         }else if(eating){
-            heading=p.getLocation().toVector().subtract(target.getLocation().toVector()).setY(0);
-            if(heading.lengthSquared()>.001)heading.normalize();
-            if(order!=null&&order.get("rangedFallback") instanceof JsonObject fallback
-                &&fallback.get("worldHeading") instanceof JsonObject retreat){
-                heading=new Vector(number(retreat,"x",0),0,number(retreat,"z",0));
-            }
-            var route=UhcTools.steer(a,target,heading);
-            if(route!=null)heading=route.heading();
-            if(heading.lengthSquared()>.02){
-                p.setRotation((float)Math.toDegrees(Math.atan2(-heading.getX(),heading.getZ())),0);
-                yaw=Math.toRadians(p.getYaw());
+            heading=new Vector();
+            if(target.hasLineOfSight(p)){
+                heading=p.getLocation().toVector().subtract(target.getLocation().toVector()).setY(0);
+                if(heading.lengthSquared()>.001)heading.normalize();
+                var route=UhcTools.steer(a,target,heading);
+                if(route!=null)heading=route.heading();
             }
         }else if(c.get("worldHeading") instanceof JsonObject move){
             heading=new Vector(number(move,"x",0),0,number(move,"z",0));
@@ -844,9 +845,10 @@ public final class NativeControl extends JavaPlugin implements Listener {
         boolean father=a.name.equals("WaveDogFather");
         boolean fatherSword=father&&flag(c,"fatherSword");
         boolean son=a.name.equals("WaveDogSon")&&c.has("uhc");
+        if(father||son)CrystalActions.equipTotem(p);
         var order=son?c.getAsJsonObject("uhc"):null;
         if(handle.handActionLocked())return continueItemUse(a,target,c,order);
-        String uhc=son?UhcTools.decide(a,target,order,flag(c,"motionRetreat"),tick):"";
+        String uhc=son?UhcTools.decide(a,target,order,flag(c,"motionRetreat"),flag(c,"attack"),velocity(target),tick):"";
         if(handle.usingExclusiveItem())return continueItemUse(a,target,c,order);
         JsonObject fallback=son&&order.get("rangedFallback") instanceof JsonObject choice?choice:null;
         boolean keepShotShield=son&&keepSonShotShield(p.getActiveItem().getType(),tick-a.shotTick,uhc,fallback);
@@ -871,13 +873,20 @@ public final class NativeControl extends JavaPlugin implements Listener {
         boolean mining=uhc.startsWith("web-cut")||uhc.equals("web-blocked")||uhc.startsWith("wall-cut")||uhc.equals("wall-blocked")
             ||uhc.startsWith("upper-web-cut")||uhc.equals("upper-web-blocked");
         if(a.name.equals("WaveDogSon")&&!(mining&&uhc.endsWith("-cutting")))UhcTools.stopMining(a);
-        boolean utility=mining||Set.of("crit-shield","arrow-shield","ranged-shield").contains(uhc);
+        if(uhc.equals("web-withdraw")){
+            var away=p.getLocation().toVector().subtract(target.getLocation().toVector()).setY(0);
+            if(away.lengthSquared()>.001)away.normalize();
+            blockedMelee=new UhcTools.Route(away,uhc);attack=false;
+        }
+        boolean utility=mining||Set.of("crit-shield","arrow-shield","ranged-shield","web-shield","apple-cover").contains(uhc);
         boolean appleMovement=uhc.equals("apple-retreat");
         boolean crossingWall=uhc.startsWith("wall-cross-");
         boolean wallHop=uhc.equals("wall-hop")||uhc.equals("wall-hop-travel")||crossingWall;
         boolean syncJump=uhc.equals("wall-sync-jump");
         if(wallHop){attack=false;ranged="";shielding=false;}
-        if(utility){attack=false;ranged="";shielding=uhc.endsWith("-shield");}
+        if(utility||appleMovement){
+            attack=false;ranged="";shielding=utility&&uhc.endsWith("-shield");
+        }
         if(!ranged.isEmpty()&&!shielding)attack=false;
         boolean fatherApple=father&&CrystalActions.eatingApple(p);
         if(fatherApple&&utility){
@@ -885,19 +894,29 @@ public final class NativeControl extends JavaPlugin implements Listener {
             inventory.setItemInOffHand(inventory.getItem(4));inventory.setItem(4,apples);fatherApple=false;
         }else if(fatherApple){attack=false;ranged="";shielding=false;}
         if(p.hasActiveItem()&&(attack||!shielding)&&!fatherApple)handle.stopUsingItem();
-        float runningYaw=p.getYaw(),runningPitch=p.getPitch();
         var crystalResult=father&&!utility?CrystalActions.execute(a,target,
-            c.has("crystal")?velocity(target):null,tick):Map.of();
+            c.has("crystal")?velocity(target):null,tick,fatherSword):Map.of();
+        boolean swordControl=Boolean.TRUE.equals(crystalResult.get("swordControl"));
+        boolean nativeCrystal=father&&!swordControl;
+        boolean closeMeleeRoute=Boolean.TRUE.equals(crystalResult.get("closeMeleeRoute"));
         boolean fatherMelee=Boolean.TRUE.equals(crystalResult.get("fatherMelee"));
+        boolean fatherKnockback=Boolean.TRUE.equals(crystalResult.get("fatherKnockback"));
+        if(nativeCrystal){attack=false;ranged="";shielding=false;}
         if(fatherMelee){
             c=c.deepCopy();
             c.addProperty("slot",0);
             c.addProperty("doubleAttack",false);
             c.addProperty("sprint",false);
+            c.addProperty("critical",Boolean.TRUE.equals(crystalResult.get("fatherFallingStrike")));
             sonLook=sonMeleeLook(p.getEyeLocation(),target.getBoundingBox(),3);
+            attack=sonLook!=null;
+        }else if(swordControl&&attack){
+            var range=p.getAttribute(Attribute.ENTITY_INTERACTION_RANGE);
+            sonLook=sonMeleeLook(p.getEyeLocation(),target.getBoundingBox(),Math.min(3,range==null?3:range.getValue()));
             attack=sonLook!=null;
         }
         boolean holdBlast=crystalResult.containsKey("holdPosition");
+        boolean blastStride=crystalResult.containsKey("blastStride");
         String blastWait=crystalResult.get("blastWait") instanceof String wait?wait:"";
         boolean waiting=!blastWait.isEmpty();
         if(blastWait.startsWith("blast-escape")){
@@ -906,42 +925,39 @@ public final class NativeControl extends JavaPlugin implements Listener {
         }
         if(holdBlast||waiting||crystalResult.containsKey("anchorPriority")||crystalResult.containsKey("crystalMode"))attack=false;
         if(crystalResult.containsKey("crystalStruck")||crystalResult.containsKey("pearlThrown")
-            ||crystalResult.containsKey("escapePearl")||mining||blastWait.endsWith("-cutting")){
+            ||crystalResult.containsKey("escapePearl")||crystalResult.containsKey("pearlIntercept")||mining||blastWait.endsWith("-cutting")){
             // The crystal or pearl action already used its authoritative aim.
-        }else if(c.has("worldHeading")&&!c.get("worldHeading").isJsonNull()&&!flag(c,"keepTargetLook")){
+        }else if(nativeCrystal)aim(a,target,false);
+        else if(c.has("worldHeading")&&!c.get("worldHeading").isJsonNull()&&!flag(c,"keepTargetLook")){
             var h=c.getAsJsonObject("worldHeading");double hx=number(h,"x",0),hz=number(h,"z",0);
             if(Math.hypot(hx,hz)>.5)p.setRotation((float)Math.toDegrees(Math.atan2(-hx,hz)),0);
         }else if(c.has("arrowYaw")&&!c.get("arrowYaw").isJsonNull())p.setRotation((float)(180-Math.toDegrees(c.get("arrowYaw").getAsDouble())),0);
         else if(!flag(c,"keepLook"))aim(a,target,!ranged.isEmpty());
-        double forward=number(c,"forward",0),side=number(c,"side",0);
-        if(holdBlast){forward=0;side=0;}
+        double forward=nativeCrystal?0:number(c,"forward",0),side=nativeCrystal?0:number(c,"side",0);
+        if(holdBlast&&!blastStride){forward=0;side=0;}
         else if(crystalResult.get("anchorHeading") instanceof List<?> heading){
             double hx=((Number)heading.get(0)).doubleValue(),hz=((Number)heading.get(1)).doubleValue();
             forward=0;side=0;
             double length=Math.hypot(hx,hz);
-            if(length>.01){p.setRotation((float)Math.toDegrees(Math.atan2(-hx,hz)),0);forward=Math.min(1,length);}
+            if(closeMeleeRoute||blastStride){
+                double yaw=Math.toRadians(p.getYaw());
+                forward=-Math.sin(yaw)*hx+Math.cos(yaw)*hz;
+                side=Math.cos(yaw)*hx+Math.sin(yaw)*hz;
+            }else if(length>.01){p.setRotation((float)Math.toDegrees(Math.atan2(-hx,hz)),0);forward=Math.min(1,length);}
         }
-        if(!holdBlast&&!crystalResult.containsKey("anchorHeading")&&c.has("worldHeading")&&!c.get("worldHeading").isJsonNull()){
+        if(!nativeCrystal&&!holdBlast&&!crystalResult.containsKey("anchorHeading")&&c.has("worldHeading")&&!c.get("worldHeading").isJsonNull()){
             var h=c.getAsJsonObject("worldHeading");double hx=number(h,"x",0),hz=number(h,"z",0),yaw=Math.toRadians(p.getYaw());
             forward=-Math.sin(yaw)*hx+Math.cos(yaw)*hz;side=Math.cos(yaw)*hx+Math.sin(yaw)*hz;
         }
         if(utility){forward=0;side=0;if(shielding&&(!c.has("arrowYaw")||c.get("arrowYaw").isJsonNull()))aim(a,target,false);}
         String fatherTerrain=blastWait;
-        if(father&&!waiting&&!holdBlast&&!attack){
-            var route=UhcTools.crystalSelfEscape(a,target,tick);
-            if(route!=null){
-                fatherTerrain=route.action();var heading=route.heading();
-                if(heading.lengthSquared()>.01)p.setRotation((float)Math.toDegrees(Math.atan2(-heading.getX(),heading.getZ())),0);
-                forward=heading.lengthSquared()>.01?1:0;side=0;
-            }
-        }
         boolean fatherMining=fatherTerrain.endsWith("-cutting");
         if(father&&!fatherMining)UhcTools.stopMining(a);
-        int slot=(int)number(c,"slot",p.getInventory().getHeldItemSlot());
+        int slot=nativeCrystal?0:(int)number(c,"slot",p.getInventory().getHeldItemSlot());
         if(!utility&&!fatherMining&&!handle.handActionLocked()&&ranged.isEmpty()&&(slot==0||slot==7)&&slot!=p.getInventory().getHeldItemSlot()){
             handle.stopUsingItem();p.getInventory().setHeldItemSlot(slot);handle.resetAttackStrengthTicker();a.lastSwitchTick=tick;
         }
-        boolean safetyRoute=false;
+        boolean safetyRoute=false,pressureSpacing=false;
         if(son&&!utility){
             double yaw=Math.toRadians(p.getYaw());
             var desired=new Vector(-Math.sin(yaw)*forward+Math.cos(yaw)*side,0,Math.cos(yaw)*forward+Math.sin(yaw)*side);
@@ -950,23 +966,29 @@ public final class NativeControl extends JavaPlugin implements Listener {
             }
             if(wallHop)desired=UhcTools.wallHopHeading(a);
             if(blockedMelee!=null)desired=blockedMelee.heading();
-            boolean chase=blockedMelee==null&&!appleMovement&&!wallHop&&!attack&&!shielding&&!uhc.startsWith("arrow-")&&!uhc.startsWith("ranged-")
+            var contact=uhc.isEmpty()&&!attack&&!shielding&&ranged.isEmpty()&&kind.equals("legacy86-ground")
+                &&!flag(order,"critical")?UhcTools.pressureSpacing(a,target,tick):null;
+            if(contact!=null)desired=contact.heading();
+            boolean chase=contact==null&&blockedMelee==null&&!appleMovement&&!wallHop&&!attack&&!shielding&&!uhc.startsWith("arrow-")&&!uhc.startsWith("ranged-")
                 &&!flag(c,"motionRetreat")&&(!p.hasLineOfSight(target)||syncJump||p.isOnGround()&&forward>.35);
             var around=chase?UhcTools.aroundWall(a,target,tick):null;
             if(around!=null){desired=around;if(uhc.isEmpty())uhc="wall-detour";}
             var route=crossingWall?null:UhcTools.steer(a,target,desired);
-            if(route!=null||appleMovement||wallHop||around!=null||blockedMelee!=null){
+            if(route!=null||appleMovement||wallHop||around!=null||blockedMelee!=null||contact!=null){
                 if(route!=null&&(uhc.isEmpty()||uhc.equals("arrow-dodge")))uhc=route.action();
+                pressureSpacing=contact!=null&&route==null;
+                if(pressureSpacing)uhc=contact.action();
                 var h=route!=null?route.heading():desired;
-                if(!attack&&h.lengthSquared()>.02){p.setRotation((float)Math.toDegrees(Math.atan2(-h.getX(),h.getZ())),0);yaw=Math.toRadians(p.getYaw());}
+                if(pressureSpacing){aim(a,target,false);yaw=Math.toRadians(p.getYaw());}
+                else if(!attack&&h.lengthSquared()>.02){p.setRotation((float)Math.toDegrees(Math.atan2(-h.getX(),h.getZ())),0);yaw=Math.toRadians(p.getYaw());}
                 forward=-Math.sin(yaw)*h.getX()+Math.cos(yaw)*h.getZ();side=Math.cos(yaw)*h.getX()+Math.sin(yaw)*h.getZ();
                 safetyRoute=true;
             }
         }
-        boolean sprint=!fatherMelee&&blockedMelee==null&&(flag(c,"sprint")||safetyRoute||waiting)
+        boolean sprint=!pressureSpacing&&!fatherMelee&&blockedMelee==null&&(!nativeCrystal&&flag(c,"sprint")||safetyRoute||waiting||blastStride)
             &&forward>.5&&p.getFoodLevel()>6&&!shielding&&ranged.isEmpty();
-        p.setSneaking(flag(c,"sneak"));p.setSprinting(sprint);
-        boolean jump=(!father||fatherSword)&&!waiting&&!utility&&ranged.isEmpty()&&p.isOnGround()&&(syncJump||(uhc.equals("wall-hop")||uhc.equals("wall-cross-jump"))&&forward>.5
+        p.setSneaking(!nativeCrystal&&flag(c,"sneak"));p.setSprinting(sprint);
+        boolean jump=(!father||swordControl)&&!waiting&&!utility&&ranged.isEmpty()&&p.isOnGround()&&(syncJump||(uhc.equals("wall-hop")||uhc.equals("wall-cross-jump"))&&forward>.5
             ||!safetyRoute&&flag(c,"jump"));
         if(jump&&!wallHop&&!syncJump&&kind.equals("legacy86-close")&&reach(p,target)>2.5)jump=false;
         handle.setJumping(false);if(jump)handle.jumpFromGround();
@@ -991,14 +1013,18 @@ public final class NativeControl extends JavaPlugin implements Listener {
         if(attack&&a.lastDispatchTick!=tick){
             float beforeYaw=p.getYaw(),beforePitch=p.getPitch();
             if(flag(c,"critical"))p.setSprinting(false);
-            if(!fatherMelee&&kind.equals("legacy86-ground")&&p.getFoodLevel()>6)p.setSprinting(true);
+            if(fatherKnockback||!fatherMelee&&kind.equals("legacy86-ground")&&p.getFoodLevel()>6)p.setSprinting(true);
             try{
-                attacks.add(strike(a,target,c,tick,sonLook));
+                var hit=strike(a,target,c,tick,sonLook);
+                attacks.add(hit);
+                if(father&&hit.get("targetDamage") instanceof Number damage&&damage.doubleValue()>0)
+                    CrystalActions.meleeLanded(a,tick);
                 if(flag(c,"doubleAttack")&&a.active){var second=c.deepCopy();attacks.add(strike(a,target,second,tick,sonLook));
                     int returnSlot=(int)number(c,"stunReturnSlot",0);
                     if(returnSlot!=7)returnSlot=0;
                     if(p.getInventory().getHeldItemSlot()!=returnSlot){p.getInventory().setHeldItemSlot(returnSlot);handle.resetAttackStrengthTicker();a.lastSwitchTick=tick;}}
             }finally{
+                if(fatherKnockback)p.setSprinting(sprint);
                 if(flag(c,"keepLook")||!flag(c,"keepTargetLook"))p.setRotation(beforeYaw,beforePitch);
                 // Vanilla consumes sprint on a knockback hit. Restore the
                 // selected route's sprint only AFTER the attack and aim restore,
@@ -1007,7 +1033,7 @@ public final class NativeControl extends JavaPlugin implements Listener {
                     p.setSprinting(true);
             }
         }
-        if(attack&&flag(c,"reblockAfterAttack")&&!p.hasCooldown(Material.SHIELD)&&offhand(a,Material.SHIELD)){
+        if(attack&&!nativeCrystal&&flag(c,"reblockAfterAttack")&&!p.hasCooldown(Material.SHIELD)&&offhand(a,Material.SHIELD)){
             if(!p.hasActiveItem())handle.gameMode.useItem(handle,handle.level(),handle.getOffhandItem(),InteractionHand.OFF_HAND);
         }
         // Use-item changes above must slow movement in this very tick too.
@@ -1015,6 +1041,7 @@ public final class NativeControl extends JavaPlugin implements Listener {
         handle.zza=(float)Math.clamp(forward,-1,1)*scale;handle.xxa=(float)Math.clamp(side,-1,1)*scale;
         var actual=new LinkedHashMap<String,Object>();actual.put("attacked",attacks.stream().anyMatch(r->Boolean.TRUE.equals(r.get("attempted"))));
         actual.put("attacks",attacks);actual.put("rangedResult",rangedResult);actual.put("held",p.getInventory().getHeldItemSlot());
+        if(father)actual.put("fatherControl",swordControl?"sword":"crystal");
         if(!crystalResult.isEmpty())actual.put("crystalResult",crystalResult);
         if(!uhc.isEmpty())actual.put("uhcAction",uhc);
         if(!fatherTerrain.isEmpty())actual.put("fatherTerrain",fatherTerrain);
@@ -1036,6 +1063,16 @@ public final class NativeControl extends JavaPlugin implements Listener {
         if(actor!=null&&actor.active&&e.canBuild()&&e.getBlockReplacedState().getType().isAir()
             &&(e.getPlayer()==actor.player()||opponent))
             CrystalActions.placed(actor,e.getBlockPlaced(),opponent,Bukkit.getCurrentTick());
+    }
+    @EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true) public void fatherBlockDrops(BlockDropItemEvent e){
+        var actor=actors.get(e.getPlayer().getName());
+        if(actor!=null&&actor.active&&actor.name.equals("WaveDogFather")&&actor.player()==e.getPlayer())
+            CrystalActions.minedDrops(actor,e.getBlock(),e.getItems(),Bukkit.getCurrentTick());
+    }
+    @EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true) public void fatherItemPickup(EntityPickupItemEvent e){
+        var actor=actors.get(e.getEntity().getName());
+        if(actor!=null&&actor.active&&actor.name.equals("WaveDogFather")&&actor.player()==e.getEntity())
+            CrystalActions.pickedMinedDrop(actor,e.getItem(),e.getRemaining());
     }
     @EventHandler(priority=EventPriority.HIGHEST) public void fatherAnchorUse(PlayerInteractEvent event){
         if(event.getAction()!=org.bukkit.event.block.Action.RIGHT_CLICK_BLOCK

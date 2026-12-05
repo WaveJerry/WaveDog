@@ -40,6 +40,9 @@ final class NativePlayer extends ServerPlayer {
     boolean handActionLocked(){
         return usingExclusiveItem()||exclusiveUseTick==org.bukkit.Bukkit.getCurrentTick();
     }
+    void refreshFlightPose(){
+        updatePlayerPose();
+    }
     @Override public boolean hurtServer(ServerLevel level,net.minecraft.world.damagesource.DamageSource source,float damage){
         var previous=hurtContext;var hit=new HurtContext();hurtContext=hit;Vec3 before=getDeltaMovement();
         try{return super.hurtServer(level,source,damage);}
@@ -48,10 +51,8 @@ final class NativePlayer extends ServerPlayer {
             // vanilla sends no impulse to a human client. Native physics must
             // reproduce that client's unchanged motion, not integrate a ghost hit.
             if(hit.blocked&&!hit.positiveDamage&&!hit.velocity){setDeltaMovement(before);restoredBlockedMotion++;}
-            if(hit.positiveDamage&&isAlive()&&!handActionLocked()&&getGameProfile().name().equals("WaveDogFather")
-                &&getBukkitEntity().hasMetadata("wavedog-duel-owner"))CrystalActions.equipTotem(getBukkitEntity());
-            // Refill after vanilla removed the totem, including during food use.
-            if(isAlive()&&getGameProfile().name().equals("WaveDogSister")
+            String name=getGameProfile().name();
+            if(isAlive()&&(name.equals("WaveDogFather")||name.equals("WaveDogSister")||name.matches("WaveDogSon[12]?"))
                 &&getBukkitEntity().hasMetadata("wavedog-duel-owner"))CrystalActions.equipTotem(getBukkitEntity());
             hurtContext=previous;
         }

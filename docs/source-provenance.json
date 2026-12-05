@@ -120,7 +120,19 @@
       "work/wavedog-native/policy/protocol-son-profile.js": "c087be9ac0b8e909d918a5cf1d068f56902a75a085107ba3bbb3f562afa8a23d",
       "work/wavedog-native/policy/protocol-son-shield-script.js": "38d66cf428f4bd86e0faf139ae661ccc89da1d79c594a41210fe68bb1b0c46f3",
       "work/wavedog-native/policy/protocol-unified-son-brain.js": "c36a28aad7440a9a51e8dc0bfc8fba72eaee0f686127b4fafd9c51e8fecfac61",
-      "work/wavedog-native/policy/wavedog-arrow-predictor.js": "e7a51339443b14f5290479877f829317225ef12f13b9c521b6ee0e226aaeaa2b"
+      "work/wavedog-native/policy/wavedog-arrow-predictor.js": "e7a51339443b14f5290479877f829317225ef12f13b9c521b6ee0e226aaeaa2b",
+      "work/wavedog-native/src/local/wavedog/nativecontrol/NativeControl.java": "f776d71f4c00ad2661e8ce6594b57ae90474a4f73ff7394e8c028f53937c6fa3",
+      "work/wavedog-native/src/local/wavedog/nativecontrol/UhcTools.java": "90b985a0f1db8471a1e11ed938ba4d0442cb7bd9d0b096501a4338655f152cd1",
+      "work/wavedog-native/src/local/wavedog/nativecontrol/CrystalActions.java": "7c778cd37efb8af0a9d17031e11a05ed00ad41a5c065b57ea397dfeae8b2150e",
+      "work/wavedog-native/src/local/wavedog/nativecontrol/SisterActions.java": "1afca7fe96dc20125096c906d502db7d17d11a4708383b77990d01d6c4a68f6d",
+      "work/wavedog-native/src/local/wavedog/nativecontrol/CrystalPositioning.java": "626ea8fb49bdc3984b7cf87e49a398a59a58a2deed8a997e162414675d435d13",
+      "work/wavedog-native/src/local/wavedog/nativecontrol/NativePlayer.java": "5de94330dfd0ccf6b778a85040cfb5ff65ec37a3b7349ad24709062a0b12a22b",
+      "work/wavedog-native/src/local/wavedog/nativecontrol/SisterFlight.java": "861ce248b4efa58f2dca4973db45a1ab2ace6336627407d21cac9015ba2e9428",
+      "work/wavedog-punengbho/crystal-kit.json": "fb002cfd45b8fde9e6207d68270390580bbe5320abd46c49a7945f33be98dd11"
+    },
+    "verifiedServerPluginSha256": {
+      "WaveDogNativeControl.jar": "3fa417568ab9e571dde38185986b070a211d49210d25ed6d6a00d777523bea35",
+      "WaveDogFatherCore.jar": "4ec56b058e7c54a55514ea10ffe9f6698bbafbefc68186a8fd9c7e270701ff39"
     }
   }
 }

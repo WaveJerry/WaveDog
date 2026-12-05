@@ -4,6 +4,7 @@ import java.util.*;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownEnderpearl;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.block.RespawnAnchorBlock;
 import net.minecraft.world.phys.*;
@@ -31,8 +32,24 @@ final class CrystalActions {
         final String match;
         final Set<Block> placedBlocks=new LinkedHashSet<>();
         final Set<Block> opponentObsidian=new HashSet<>();
+        final CrystalPositioning positioning=new CrystalPositioning();
         int decidedTick=-1,pearlUntil=-1,pearlRetry=-1,escapePearlUntil=-1;
-        boolean hold;
+        int lastTacticalPearlTick=-1000,lastWallPearlTick=-1000;
+        Location lastTacticalPearlOrigin,lastWallPearlOrigin;
+        Location miningEnemyPosition;
+        int miningObservedTick=-1000, miningClosingTicks;
+        double miningClosingSpeed;
+        int observedThreatTick=-1;
+        int swordClearSince=-1, closeUntil=-1;
+        BlastThreat observedThreat;
+        boolean hold, swordControl;
+        UhcTools.Route lastStride;
+        int lastStrideTick=-1000;
+        List<Double> blastStride;
+        Block reclaimBlock;
+        Location anchorMiningStand;
+        final Map<Item,Integer> minedDrops=new LinkedHashMap<>();
+        final Map<String,Integer> pickups=new LinkedHashMap<>();
         UhcTools.Route waitRoute;
         int appleReturnSlot=-1,appleCount;
         Block pendingAnchor,failedAnchor,opponentAnchor,lastShelterAnchor,shelterFoot;
@@ -42,8 +59,11 @@ final class CrystalActions {
         int shelterCheckAt,shelterFollowUntil,shelterSealedAt;
         Vec3 shelterPressure,firingAnchor;
         int shelterPressureUntil;
+        Vec3 lastEnemyBlast;
+        int lastEnemyBlastTick=-1000, repeatedBlasts;
         Vec3 lastRetreatedBlast;
         int retreatUntil=-1,retreatReadyAt=-1,retreatSeenAt=-1,counterUntil=-1;
+        int pearlContactUntil=-1;
         Location shelterFlank;
         Bout(String match){this.match=match;}
     }
@@ -52,10 +72,13 @@ final class CrystalActions {
     private record PearlLanding(Location position,Location impact,int ticks){}
     private record PursuitPearl(Location look,PearlLanding landing,Block blast,boolean anchor,float score){}
     private record BlastThreat(Vec3 origin,boolean anchor,float damage,boolean placed){}
+    private record PlacedAnchor(Block block,BlastDamage.Score damage){}
     private record BlastRun(Vector heading,float damage){}
     private record EscapePearl(Location look,PearlLanding landing,float damage){}
     private record ShelterAnchor(Block anchor,Block cover,BlastDamage.Score damage){}
     private record ShelterPearl(Location look,PearlLanding landing,ShelterAnchor attack,double score){}
+    private record BlastCandidate(Block block,Block cover,Vec3 origin,BlastDamage.Score damage,float value){}
+    private record BlastPressure(float score,float retreatDamage,float followUp,String action){}
 
     static boolean arenaColumn(Location p){
         return p.getWorld().getName().equals("world")&&p.getX()>=992&&p.getX()<1037
@@ -76,13 +99,37 @@ final class CrystalActions {
         boolean arena=inside(p.getLocation())&&inside(opponent.getLocation());
         boolean anchor=anchorReady(actor);
         boolean crystal=amount(p,2,Material.END_CRYSTAL)>0;
-        var bout=BOUTS.get(actor);
-        boolean pending=bout!=null&&Objects.equals(actor.match,bout.match)&&tick<=bout.pendingUntil
+        var bout=bout(actor);
+        boolean pending=tick<=bout.pendingUntil
             &&bout.pendingAnchor!=null&&bout.pendingAnchor.getBlockData() instanceof RespawnAnchor charged
             &&(charged.getCharges()>0||amount(p,6,Material.GLOWSTONE)>0);
-        boolean activeGround=combatCell(p.getLocation())&&combatCell(opponent.getLocation());
+        var own=p.getLocation();
+        var enemy=opponent.getLocation();
+        boolean activeGround=own.getWorld()==enemy.getWorld()&&combatCell(own)&&combatCell(enemy);
+        boolean outOfExplosives=!crystal&&!anchor&&!pending;
+        boolean swordOnly=false;
+        if(activeGround&&amount(p,0,Material.NETHERITE_SWORD)>0){
+            double distance=own.distanceSquared(enemy);
+            if(outOfExplosives||distance<=16&&p.hasLineOfSight(opponent)){
+                bout.observedThreat=blastThreat(p,opponent,bout,tick);
+                bout.observedThreatTick=tick;
+                swordOnly=bout.observedThreat==null&&(distance>25||!opponentBlastWindow(opponent,p));
+            }
+        }
+        if(!swordOnly)bout.swordClearSince=-1;
+        else if(bout.swordClearSince<0)bout.swordClearSince=tick;
         return Map.of("inArena",arena,"anchorReady",anchor,"crystalReady",crystal,"totems",totems,
-            "swordOnly",activeGround&&!crystal&&!anchor&&!pending);
+            "swordOnly",swordOnly&&tick-bout.swordClearSince>=2);
+    }
+
+    private static boolean opponentBlastWindow(Player attacker,Player target){
+        var own=attacker.getLocation();
+        var enemy=target.getLocation();
+        boolean anchors=NativeControl.has(attacker,Material.RESPAWN_ANCHOR)
+            &&NativeControl.has(attacker,Material.GLOWSTONE)&&!attacker.hasCooldown(Material.RESPAWN_ANCHOR);
+        if(anchors&&select(attacker,target,true,null,own,enemy,null,true)!=null)return true;
+        return NativeControl.has(attacker,Material.END_CRYSTAL)&&!attacker.hasCooldown(Material.END_CRYSTAL)
+            &&select(attacker,target,false,null,own,enemy,null,true)!=null;
     }
     static boolean enclosed(Location feet){
         var world=feet.getWorld();
@@ -116,23 +163,53 @@ final class CrystalActions {
             default -> false;
         };
     }
+    static boolean trackedDebris(NativeControl.Actor actor,Block block){
+        return arenaDebris(block)&&bout(actor).placedBlocks.contains(block);
+    }
+
+    static boolean anchorMayBeMined(Player player,Player opponent,Block block){
+        if(!(block.getBlockData() instanceof RespawnAnchor anchor))return true;
+        return (anchor.getCharges()==0&&!NativeControl.has(opponent,Material.GLOWSTONE))
+            ||aimBlock(opponent,block,false)==null
+            ||BlastDamage.exposureDamage(player,center(block,.5),true,null)<=.75f;
+    }
+
     static void placed(NativeControl.Actor actor,Block block,boolean opponent,int tick){
         if(!arenaDebris(block))return;
         var bout=bout(actor);
+        bout.observedThreatTick=-1;
+        bout.positioning.terrainChanged(tick);
         bout.placedBlocks.add(block);
-        if(block.getType()==Material.OBSIDIAN){
-            if(opponent)bout.opponentObsidian.add(block);
-            else bout.opponentObsidian.remove(block);
-        }
+        if(opponent&&block.getType()==Material.OBSIDIAN)bout.opponentObsidian.add(block);
+        else bout.opponentObsidian.remove(block);
         if(opponent&&block.getType()==Material.RESPAWN_ANCHOR){
             bout.opponentAnchor=block;
             bout.opponentAnchorUntil=tick+10;
         }
     }
+    static void minedDrops(NativeControl.Actor actor,Block block,List<Item> drops,int tick){
+        var bout=bout(actor);
+        if(!bout.placedBlocks.remove(block))return;
+        bout.opponentObsidian.remove(block);
+        for(var drop:drops)bout.minedDrops.put(drop,tick+100);
+    }
+
+    static void pickedMinedDrop(NativeControl.Actor actor,Item drop,int remaining){
+        var bout=bout(actor);
+        if(!bout.minedDrops.containsKey(drop))return;
+        var stack=drop.getItemStack();
+        int taken=stack.getAmount()-remaining;
+        if(taken>0)bout.pickups.merge(stack.getType().getKey().getKey(),taken,Integer::sum);
+        if(remaining==0)bout.minedDrops.remove(drop);
+    }
     static void incomingAnchorHit(NativeControl.Actor actor,Location location,int tick){
         var bout=bout(actor);
         var point=new Vec3(location.getX(),location.getY(),location.getZ());
         if(!point.equals(bout.firingAnchor)){
+            bout.repeatedBlasts=bout.lastEnemyBlast!=null&&tick-bout.lastEnemyBlastTick<=55
+                &&point.distanceToSqr(bout.lastEnemyBlast)<=9?bout.repeatedBlasts+1:1;
+            bout.lastEnemyBlast=point;
+            bout.lastEnemyBlastTick=tick;
             rememberPressure(bout,point,tick);
             bout.counterUntil=tick+45;
         }
@@ -158,11 +235,16 @@ final class CrystalActions {
 
     static boolean equipTotem(Player player){
         var inventory=player.getInventory();
-        if(!inventory.getItemInOffHand().getType().isAir())return false;
+        var offhand=inventory.getItemInOffHand();
+        if(offhand.getType()==Material.TOTEM_OF_UNDYING)return false;
         int slot=inventory.first(Material.TOTEM_OF_UNDYING);
-        if(slot<0)return false;
+        if(slot<0||slot>=36)return false;
+        // A main-hand food action can continue while the offhand is refilled.
+        if(player.hasActiveItem()&&(player.getActiveItemHand()==org.bukkit.inventory.EquipmentSlot.OFF_HAND
+            ||slot==inventory.getHeldItemSlot()))player.clearActiveItem();
         var totem=inventory.getItem(slot);
-        inventory.setItem(slot,null);inventory.setItemInOffHand(totem);
+        inventory.setItem(slot,offhand.getType().isAir()?null:offhand);
+        inventory.setItemInOffHand(totem);
         return true;
     }
 
@@ -258,7 +340,31 @@ final class CrystalActions {
         return select(player,opponent,anchor,excluded,own,enemy,null);
     }
 
+    static float safeBlastValue(Player player,Player opponent,Location own,Location enemy,boolean anchor,boolean crystal){
+        float best=0;
+        for(boolean useAnchor:new boolean[]{true,false}){
+            if(useAnchor?!anchor:!crystal)continue;
+            var cell=select(player,opponent,useAnchor,null,own,enemy);
+            if(cell==null)continue;
+            var cover=!useAnchor&&cell.isEmpty()?cell:null;
+            var score=BlastDamage.estimate(player,opponent,center(cell,useAnchor?.5:1),useAnchor,cover,own,enemy);
+            if(score.self()<=2.5f&&score.self()<effectiveHealth(player)-3&&safeAttack(score,player,opponent))
+                best=Math.max(best,score.value());
+        }
+        return best;
+    }
+
     private static Block select(Player player,Player opponent,boolean anchor,Block excluded,Location own,Location enemy,Block roof){
+        return select(player,opponent,anchor,excluded,own,enemy,roof,false);
+    }
+
+    private static Block select(Player player,Player opponent,boolean anchor,Block excluded,Location own,Location enemy,
+                                Block roof,boolean checkThreat){
+        return select(player,opponent,anchor,excluded,own,enemy,roof,checkThreat,null);
+    }
+
+    private static Block select(Player player,Player opponent,boolean anchor,Block excluded,Location own,Location enemy,
+                                Block roof,boolean checkThreat,Map<String,Object> receipt){
         var start=own.clone().add(0,player.getEyeHeight(),0);
         var eye=new Vec3(start.getX(),start.getY(),start.getZ());
         var world=player.getWorld();
@@ -270,6 +376,9 @@ final class CrystalActions {
         int bottom=arena?(anchor?FLOOR:FLOOR-1):Math.max(world.getMinHeight(),own.getBlockY()-2);
         int top=arena?(anchor?224:Math.min(223,roof==null?Math.max(own.getBlockY(),enemy.getBlockY()):roof.getY()))
             :Math.min(world.getMaxHeight()-1,own.getBlockY()+3);
+        if(checkThreat&&!anchor&&arena)top=223;
+        boolean hasBase=checkThreat?NativeControl.has(player,Material.OBSIDIAN):amount(player,1,Material.OBSIDIAN)>0;
+        float baseCost=anchor||checkThreat?0:materialStock(player,Material.OBSIDIAN)<=12?2.5f:.35f;
         var candidates=new LinkedHashSet<Block>();
         for(int y=bottom;y<=top;y++){
             for(int dx=-radius;dx<=radius;dx++)for(int dz=-radius;dz<=radius;dz++)
@@ -277,8 +386,14 @@ final class CrystalActions {
             for(var side:SIDES)for(int distance=1;distance<=3;distance++)
                 candidates.add(world.getBlockAt(own.getBlockX()+side.getModX()*distance,y,own.getBlockZ()+side.getModZ()*distance));
         }
+        if(checkThreat){
+            int search=(int)Math.min(6,Math.ceil(reach));
+            for(int y=bottom;y<=top;y++)for(int dx=-search;dx<=search;dx++)for(int dz=-search;dz<=search;dz++)
+                candidates.add(world.getBlockAt(own.getBlockX()+dx,y,own.getBlockZ()+dz));
+        }
         Block best=null;
         float value=0;
+        var shortlist=receipt==null?null:new ArrayList<BlastCandidate>();
         for(var block:candidates){
             if(block.equals(excluded)||eye.distanceToSqr(center(block,.5))>(reach+1)*(reach+1))continue;
             boolean readyBase=!anchor&&(block.getType()==Material.OBSIDIAN||block.getType()==Material.BEDROCK);
@@ -286,13 +401,14 @@ final class CrystalActions {
             Block hypotheticalBase=null;
             if(anchor){
                 if(!emptyPlacement(block)||ownBox.overlaps(BoundingBox.of(block))||enemyBox.overlaps(BoundingBox.of(block))
-                    ||placementClick(start,reach,block,null,null)==null)continue;
+                    ||checkThreat&&RespawnAnchorBlock.canSetSpawn(((CraftPlayer)player).getHandle().level(),position(block))
+                    ||placementClick(start,reach,block,null,null,checkThreat)==null)continue;
             }else{
                 var below=block.getRelative(BlockFace.DOWN);
                 if(readyBase){
                     if(aimBlock(start,reach,block,false,null)==null)continue;
                 }else{
-                    if(amount(player,1,Material.OBSIDIAN)==0||!canPlace(block)||ownBox.overlaps(BoundingBox.of(block))
+                    if(!hasBase||!canPlace(block)||ownBox.overlaps(BoundingBox.of(block))
                         ||enemyBox.overlaps(BoundingBox.of(block))
                         ||aimBlock(start,reach,below,true,null)==null)continue;
                     hypotheticalBase=block;
@@ -305,14 +421,91 @@ final class CrystalActions {
                     ||!world.getNearbyEntities(entitySpace).isEmpty()
                     ||NativeControl.sonMeleeLook(start,crystalBox,3)==null)continue;
             }
+            if(checkThreat){
+                if(BlastDamage.exposureDamage(opponent,center(block,anchor?.5:1),anchor,hypotheticalBase,enemy)>0)return block;
+                continue;
+            }
             var score=BlastDamage.estimate(player,opponent,center(block,anchor?.5:1),anchor,hypotheticalBase,own,enemy);
             if(roof!=null){
                 if(!canBlastRoof(roof,center(block,1),score,player))continue;
                 float opening=6+score.target()*.25f-score.self()-(float)center(block,1).distanceTo(center(roof,.5))*.2f;
                 if(opening>value){best=block;value=opening;}
-            }else if(safeAttack(score,player,opponent)&&score.value()>value){best=block;value=score.value();}
+            }else if(safeAttack(score,player,opponent)){
+                float candidate=score.value()-(hypotheticalBase==null?0:baseCost);
+                if(best==null||candidate>value){best=block;value=candidate;}
+                if(shortlist!=null)shortlist.add(new BlastCandidate(block,hypotheticalBase,
+                    center(block,anchor?.5:1),score,candidate));
+            }
+        }
+        if(shortlist!=null&&shortlist.size()>1){
+            shortlist.sort(Comparator.comparingDouble(BlastCandidate::value).reversed());
+            var options=shortlist.subList(0,Math.min(4,shortlist.size()));
+            var exits=blastResponses(player,opponent,own,enemy);
+            BlastPressure choice=null;
+            for(var option:options){
+                var scored=blastPressure(player,opponent,own,enemy,anchor,option,options,exits);
+                if(choice==null||scored.score()>choice.score()){
+                    choice=scored;
+                    best=option.block();
+                }
+            }
+            if(choice!=null)receipt.put("blastPressure",Map.of("type",anchor?"anchor":"crystal",
+                "block",coordinates(best),"score",choice.score(),"retreatDamage",choice.retreatDamage(),
+                "followUp",choice.followUp(),"opponentAction",choice.action(),"exits",exits.size()));
         }
         return best;
+    }
+
+    private static List<Location> blastResponses(Player player,Player opponent,Location own,Location enemy){
+        var exits=new ArrayList<Location>();
+        if(!opponent.isOnGround())return exits;
+        var away=enemy.toVector().subtract(own.toVector()).setY(0);
+        if(away.lengthSquared()<.01)away=player.getEyeLocation().getDirection().setY(0).multiply(-1);
+        if(away.lengthSquared()<.01)return exits;
+        away.normalize();
+        var motion=opponent.getVelocity().setY(0);
+        if(motion.lengthSquared()>.045){
+            var moving=enemy.clone().add(motion.multiply(2.5));
+            if(legalBlastResponse(opponent,moving))exits.add(moving);
+        }
+        for(int turn:new int[]{0,50,-50,95,-95}){
+            var next=enemy.clone().add(away.clone().rotateAroundY(Math.toRadians(turn)).multiply(.85));
+            if(legalBlastResponse(opponent,next))exits.add(next);
+        }
+        return exits;
+    }
+
+    private static boolean legalBlastResponse(Player opponent,Location next){
+        return combatCell(next)&&next.clone().subtract(0,.2,0).getBlock().getType().isSolid()
+            &&UhcTools.crystalEscapePath(opponent,next);
+    }
+
+    private static BlastPressure blastPressure(Player player,Player opponent,Location own,Location enemy,boolean anchor,
+                                               BlastCandidate first,List<BlastCandidate> options,List<Location> exits){
+        var active=opponent.getActiveItem().getType();
+        String action=active==Material.GOLDEN_APPLE||active==Material.ENCHANTED_GOLDEN_APPLE?"eating"
+            :opponent.hasActiveItem()?"using-item":"free";
+        float worst=Math.min(5,first.damage().target()),worstDamage=first.damage().target(),worstFollow=0;
+        boolean spare=amount(player,anchor?5:2,anchor?Material.RESPAWN_ANCHOR:Material.END_CRYSTAL)>1
+            &&(!anchor||amount(player,6,Material.GLOWSTONE)>1);
+        for(var exit:exits){
+            float damage=BlastDamage.estimate(player,opponent,first.origin(),anchor,first.cover(),own,exit).target();
+            if(damage>=worst)continue;
+            float follow=0;
+            if(spare&&damage<1.5f){
+                for(var second:options){
+                    if(second.origin().distanceToSqr(first.origin())<4||second.cover()!=null)continue;
+                    var support=anchor?second.block().getRelative(BlockFace.DOWN):second.block();
+                    if(support.getType()!=Material.OBSIDIAN&&support.getType()!=Material.BEDROCK)continue;
+                    var score=BlastDamage.estimate(player,opponent,second.origin(),anchor,null,own,exit);
+                    if(safeAttack(score,player,opponent))follow=Math.max(follow,Math.min(4,score.value())*.4f);
+                }
+            }
+            float reply=damage+follow;
+            if(reply<worst){worst=reply;worstDamage=damage;worstFollow=follow;}
+        }
+        float commitment=action.equals("eating")?Math.min(.45f,first.damage().target()*.07f):0;
+        return new BlastPressure(first.value()+.55f*worst+commitment,worstDamage,worstFollow,action);
     }
 
     private static boolean finishAnchor(NativeControl.Actor actor,Player opponent,Block anchor,BlastDamage.Score score,
@@ -339,6 +532,7 @@ final class CrystalActions {
         try{click(actor,0,Material.NETHERITE_SWORD,anchor,false);}
         finally{bout.firingAnchor=null;}
         if(anchor.getType()==Material.RESPAWN_ANCHOR)return false;
+        bout.positioning.madeContact(Bukkit.getCurrentTick());
         receipt.put("anchorDetonated",true);return true;
     }
 
@@ -372,6 +566,7 @@ final class CrystalActions {
         player.setRotation(hit.look().getYaw(),hit.look().getPitch());player.swingMainHand();player.attack(hit.crystal());
         receipt.put("crystalDamage",Map.of("self",hit.score().self(),"target",hit.score().target()));
         if(!hit.crystal().isDead()&&hit.crystal().isValid())return false;
+        bout(actor).positioning.madeContact(tick);
         receipt.put("crystalStruck",true);return true;
     }
 
@@ -389,6 +584,51 @@ final class CrystalActions {
             inventory.setHeldItemSlot(previous);
         }
         return amount(player,7,Material.ENDER_PEARL)==before-1;
+    }
+
+    private static boolean pearlAvailable(NativeControl.Actor actor,Bout bout,int tick){
+        var player=actor.player();
+        return tick>=bout.pearlRetry&&tick>bout.pearlUntil&&tick>bout.escapePearlUntil
+            &&amount(player,7,Material.ENDER_PEARL)>0&&!player.hasCooldown(Material.ENDER_PEARL)
+            &&!actor.handle.handActionLocked();
+    }
+
+    private static boolean launchAttackPearl(NativeControl.Actor actor,Bout bout,Location look,PearlLanding landing,
+                                             Block blast,String mode,int tick,Map<String,Object> receipt){
+        var origin=actor.player().getLocation();
+        UhcTools.stopMining(actor);
+        if(!throwPearl(actor,look))return false;
+        bout.lastTacticalPearlTick=tick;
+        bout.lastTacticalPearlOrigin=origin;
+        if(mode.equals("wall-withdrawal")){
+            bout.lastWallPearlTick=tick;
+            bout.lastWallPearlOrigin=origin;
+        }
+        bout.pearlUntil=tick+landing.ticks()+4;
+        var at=landing.position();
+        receipt.put("pearlThrown",true);
+        receipt.put("pearlMode",mode);
+        receipt.put("pearlPlan",Map.of("landing",List.of(at.getX(),at.getY(),at.getZ()),
+            "flightTicks",landing.ticks(),"blast",coordinates(blast)));
+        hold(bout,receipt);
+        return true;
+    }
+
+    static boolean returnsToPearlOrigin(double distanceSquared,int elapsed){
+        return elapsed<=80&&distanceSquared<=9;
+    }
+
+    private static boolean returnsToPearlOrigin(Location origin,PearlLanding landing,int elapsed){
+        return origin!=null&&origin.getWorld()==landing.impact().getWorld()
+            &&returnsToPearlOrigin(Math.min(origin.distanceSquared(landing.impact()),
+                origin.distanceSquared(landing.position())),elapsed);
+    }
+
+    private static boolean attackPearlSavesTime(Player player,Bout bout,PearlLanding landing,int tick){
+        if(returnsToPearlOrigin(bout.lastWallPearlOrigin,landing,tick-bout.lastWallPearlTick))return false;
+        var from=player.getLocation();
+        int walkTicks=(int)Math.ceil(from.distance(landing.impact())/.28);
+        return walkTicks>=landing.ticks()+6||!UhcTools.crystalEscapePath(player,landing.impact());
     }
 
     private static PearlLanding predictPearl(NativeControl.Actor actor,Player opponent,Location look){
@@ -413,26 +653,138 @@ final class CrystalActions {
         }
         return null;
     }
+
+    private static PearlLanding incomingPearl(NativeControl.Actor actor,Player opponent){
+        var level=actor.handle.level();
+        var enemy=((CraftPlayer)opponent).getHandle();
+        var own=actor.player().getLocation();
+        PearlLanding nearest=null;
+        for(var pearl:level.getEntitiesOfClass(ThrownEnderpearl.class,actor.handle.getBoundingBox().inflate(18),
+                projectile->projectile.getOwner()==enemy)){
+            Vec3 at=pearl.position(),motion=pearl.getDeltaMovement();
+            for(int eta=1;eta<=9;eta++){
+                motion=motion.subtract(0,.03,0);
+                var end=at.add(motion);
+                var hit=level.clip(new ClipContext(at,end,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,pearl));
+                var contact=actor.handle.getBoundingBox().inflate(.2).clip(at,hit.getLocation());
+                if(hit.getType()!=HitResult.Type.MISS||contact.isPresent()){
+                    var impact=contact.orElse(hit.getLocation());
+                    var landing=new Location(own.getWorld(),at.x,at.y,at.z);
+                    var point=new Location(own.getWorld(),impact.x,impact.y,impact.z);
+                    if((own.distanceSquared(landing)<=30.25||own.distanceSquared(point)<=30.25)
+                        &&(nearest==null||eta<nearest.ticks()))nearest=new PearlLanding(landing,point,eta);
+                    break;
+                }
+                at=end;motion=motion.scale(.99);
+            }
+        }
+        return nearest;
+    }
+
+    static boolean obsidianMiningWindow(NativeControl.Actor actor,Player opponent,boolean continuing){
+        var player=actor.player();
+        if(opponent==null||opponent.getWorld()!=player.getWorld())return false;
+        double gap=opponent.getLocation().toVector().subtract(player.getLocation().toVector()).setY(0).length();
+        var bout=bout(actor);
+        return miningDistanceSafe(gap,continuing,bout.miningClosingTicks,bout.miningClosingSpeed)
+            &&!nearbyEnemyPearl(actor,opponent);
+    }
+
+    static boolean miningDistanceSafe(double gap,boolean continuing,int closingTicks,double closingSpeed){
+        double minimum=continuing?9.5:12;
+        return gap>=minimum&&(closingTicks<4||gap-closingSpeed*6>=minimum);
+    }
+
+    private static void observeMiningApproach(Bout bout,Location own,Location enemy,int tick){
+        if(bout.miningObservedTick==tick)return;
+        var toward=own.toVector().subtract(enemy.toVector()).setY(0);
+        double gained=0;
+        if(bout.miningEnemyPosition!=null&&tick-bout.miningObservedTick==1&&toward.lengthSquared()>.01){
+            var movement=enemy.toVector().subtract(bout.miningEnemyPosition.toVector()).setY(0);
+            gained=movement.dot(toward.normalize());
+        }
+        if(gained>.075&&gained<1.2){
+            bout.miningClosingTicks++;
+            bout.miningClosingSpeed=bout.miningClosingTicks==1?gained:.65*bout.miningClosingSpeed+.35*gained;
+        }else{
+            bout.miningClosingTicks=0;
+            bout.miningClosingSpeed=0;
+        }
+        bout.miningObservedTick=tick;
+        bout.miningEnemyPosition=enemy;
+    }
+
+    private static boolean nearbyEnemyPearl(NativeControl.Actor actor,Player opponent){
+        var enemy=((CraftPlayer)opponent).getHandle();
+        return !actor.handle.level().getEntitiesOfClass(ThrownEnderpearl.class,actor.handle.getBoundingBox().inflate(24),
+            pearl->pearl.getOwner()==enemy).isEmpty();
+    }
+
+    static boolean coveredRearExit(NativeControl.Actor actor,Player opponent,Block block){
+        var player=actor.player();
+        if(opponent==null||player.getWorld()!=opponent.getWorld()
+            ||NativeControl.reach(opponent,player)<3.4||opponent.hasLineOfSight(player))return false;
+        var own=player.getLocation();
+        var enemy=opponent.getLocation();
+        var toward=enemy.toVector().subtract(own.toVector()).setY(0);
+        var cut=block.getLocation().add(.5,.5,.5).toVector().subtract(own.toVector()).setY(0);
+        var bout=bout(actor);
+        if(cut.dot(toward)>=0||bout.miningClosingTicks>=4
+            &&NativeControl.reach(opponent,player)-bout.miningClosingSpeed*6<3.4)return false;
+        var eye=opponent.getEyeLocation();
+        var to=player.getEyeLocation().toVector().subtract(eye.toVector());
+        var wall=eye.getWorld().rayTraceBlocks(eye,to,to.length(),FluidCollisionMode.NEVER,true);
+        return wall!=null&&wall.getHitBlock()!=null&&!wall.getHitBlock().equals(block)&&!nearbyEnemyPearl(actor,opponent);
+    }
+
+    private static void preparePearlContact(NativeControl.Actor actor,Bout bout,Player opponent,PearlLanding arrival,
+                                            int tick,Map<String,Object> receipt){
+        var player=actor.player();
+        var inventory=player.getInventory();
+        UhcTools.stopMining(actor);
+        bout.positioning.prepareContact(tick);
+        if(inventory.getHeldItemSlot()!=0&&amount(player,0,Material.NETHERITE_SWORD)>0){
+            inventory.setHeldItemSlot(0);
+            actor.handle.resetAttackStrengthTicker();
+            actor.lastSwitchTick=tick;
+        }
+        bout.pearlContactUntil=tick+arrival.ticks()+4;
+        var point=arrival.impact();
+        receipt.put("pearlIntercept",Map.of("ticks",arrival.ticks(),"point",List.of(point.getX(),point.getY(),point.getZ()),
+            "charge",player.getCooledAttackStrength(.5f)));
+        double speed=opponent.getVelocity().setY(0).lengthSquared();
+        var weapon=opponent.getInventory().getItemInMainHand();
+        var knockback=org.bukkit.enchantments.Enchantment.KNOCKBACK;
+        boolean knockbackRisk=opponent.isSprinting()||speed>.095||weapon.getEnchantmentLevel(knockback)>0;
+        if(knockbackRisk&&arrival.ticks()<=3&&player.isOnGround()&&pearlAvailable(actor,bout,tick)
+            &&effectiveHealth(player)>BlastDamage.pearlDamage(player)+8){
+            var aim=player.getEyeLocation().setDirection(new Vector(0,-1,0));
+            var selfLanding=predictPearl(actor,opponent,aim);
+            if(selfLanding!=null&&selfLanding.ticks()<=2&&player.getLocation().distanceSquared(selfLanding.impact())<=.65
+                &&UhcTools.crystalEscapeLanding(player,player.getLocation())&&throwPearl(actor,aim)){
+                bout.pearlRetry=tick+14;
+                receipt.put("contactPearl",true);
+            }
+        }
+        var look=point.toVector().subtract(player.getEyeLocation().toVector());
+        if(look.lengthSquared()>.01){
+            var facing=player.getEyeLocation().setDirection(look);
+            player.setRotation(facing.getYaw(),facing.getPitch());
+        }
+        hold(bout,receipt);
+    }
     private static boolean pursuitPearl(NativeControl.Actor actor,Player opponent,Bout bout,Vector velocity,
                                          boolean anchor,boolean crystal,int tick,Map<String,Object> receipt){
         var player=actor.player();
-        if(tick<bout.pearlRetry||amount(player,7,Material.ENDER_PEARL)==0
-            ||player.hasCooldown(Material.ENDER_PEARL)||player.getLocation().distanceSquared(opponent.getLocation())<=9)return false;
+        if(!pearlAvailable(actor,bout,tick)||player.getLocation().distanceSquared(opponent.getLocation())<=9)return false;
         bout.pearlRetry=tick+8;
-        var plan=planPursuitPearl(actor,opponent,velocity,anchor,crystal);
-        if(plan==null||!throwPearl(actor,plan.look()))return false;
-        bout.pearlUntil=tick+plan.landing().ticks()+4;
-        var at=plan.landing().position();
-        receipt.put("pearlThrown",true);
-        receipt.put("pearlMode",plan.anchor()?"anchor":"crystal");
-        receipt.put("pearlPlan",Map.of("landing",List.of(at.getX(),at.getY(),at.getZ()),
-            "flightTicks",plan.landing().ticks(),"blast",coordinates(plan.blast())));
-        hold(bout,receipt);
-        return true;
+        var plan=planPursuitPearl(actor,opponent,bout,velocity,anchor,crystal,tick);
+        return plan!=null&&launchAttackPearl(actor,bout,plan.look(),plan.landing(),plan.blast(),
+            plan.anchor()?"anchor":"crystal",tick,receipt);
     }
 
-    private static PursuitPearl planPursuitPearl(NativeControl.Actor actor,Player opponent,Vector velocity,
-                                                  boolean anchor,boolean crystal){
+    private static PursuitPearl planPursuitPearl(NativeControl.Actor actor,Player opponent,Bout bout,Vector velocity,
+                                                  boolean anchor,boolean crystal,int tick){
         var player=actor.player();
         var own=player.getLocation();
         var target=opponent.getLocation();
@@ -441,8 +793,9 @@ final class CrystalActions {
         if(approach.lengthSquared()<.01)return null;
         approach.normalize();
         float pearlCost=BlastDamage.pearlDamage(player);
-        if(pearlCost>=effectiveHealth(player))return null;
-        PursuitPearl bestCrystal=null,bestAnchor=null;
+        if(pearlCost+3>=effectiveHealth(player))return null;
+        float current=safeBlastValue(player,opponent,own,target,anchor,crystal);
+        PursuitPearl best=null;
         var enemy=((CraftPlayer)opponent).getHandle();
         var motion=velocity==null?opponent.getVelocity():velocity;
         for(int angle:new int[]{0,55,-55,95,-95,145,-145}){
@@ -451,13 +804,15 @@ final class CrystalActions {
             var look=eye.clone().setDirection(goal.toVector().subtract(eye.toVector()));
             var landing=predictPearl(actor,opponent,look);
             if(landing==null||!UhcTools.crystalEscapeLanding(player,landing.position())
-                ||!UhcTools.crystalEscapeLanding(player,landing.impact()))continue;
+                ||!UhcTools.crystalEscapeLanding(player,landing.impact())
+                ||!attackPearlSavesTime(player,bout,landing,tick))continue;
             var delta=new Vec3(motion.getX(),opponent.isOnGround()?0:motion.getY(),motion.getZ()).scale(Math.min(4,landing.ticks()));
             if(delta.lengthSqr()>2.25)delta=delta.normalize().scale(1.5);
             var travel=net.minecraft.world.entity.Entity.collideBoundingBox(enemy,delta,enemy.getBoundingBox(),enemy.level(),List.of());
             var projected=target.clone().add(travel.x,travel.y,travel.z);
             double distance=landing.position().distanceSquared(projected);
-            if(!combatCell(projected)||distance<4||distance>25||own.distanceSquared(landing.position())<1)continue;
+            if(!combatCell(projected)||!favorableHeight(landing.position(),projected)
+                ||distance<4||distance>25||own.distanceSquared(landing.position())<1)continue;
             for(boolean useAnchor:new boolean[]{true,false}){
                 if(useAnchor?!anchor:!crystal)continue;
                 var base=select(player,opponent,useAnchor,null,landing.position(),projected);
@@ -465,15 +820,15 @@ final class CrystalActions {
                 Block newBase=(!useAnchor&&base.getType().isAir())?base:null;
                 var damage=BlastDamage.estimate(player,opponent,center(base,useAnchor?.5:1),useAnchor,newBase,
                     landing.position(),projected);
-                if(damage.self()+pearlCost>=effectiveHealth(player))continue;
-                float score=damage.value()-pearlCost-.15f*landing.ticks();
-                var plan=new PursuitPearl(look,landing,base,useAnchor,score);
-                if(useAnchor){
-                    if(bestAnchor==null||score>bestAnchor.score())bestAnchor=plan;
-                }else if(bestCrystal==null||score>bestCrystal.score())bestCrystal=plan;
+                if(damage.self()+pearlCost+3>=effectiveHealth(player)
+                    ||hurtImmune(opponent)&&opponent.getNoDamageTicks()-opponent.getMaximumNoDamageTicks()/2>landing.ticks())continue;
+                float score=damage.value()-pearlCost-.15f*landing.ticks()
+                    +(landing.position().getBlockY()<projected.getBlockY()?.25f:0);
+                if(score>Math.max(.75f,current+.65f)&&(best==null||score>best.score()))
+                    best=new PursuitPearl(look,landing,base,useAnchor,score);
             }
         }
-        return bestCrystal!=null?bestCrystal:bestAnchor;
+        return best;
     }
 
     private static BlastThreat blastThreat(Player player,Player opponent,Bout bout,int tick){
@@ -482,6 +837,7 @@ final class CrystalActions {
         var feet=opponent.getLocation().getBlock();
         var wielding=opponent.getInventory().getItemInMainHand().getType();
         boolean loading=wielding==Material.GLOWSTONE||opponent.getInventory().getItemInOffHand().getType()==Material.GLOWSTONE;
+        boolean canCharge=loading||NativeControl.has(opponent,Material.GLOWSTONE);
         BlastThreat best=null;
         var world=player.getWorld();
         var level=((CraftPlayer)player).getHandle().level();
@@ -498,21 +854,22 @@ final class CrystalActions {
             var state=level.getBlockState(cursor.set(x,y,z));
             if(!(state.getBlock() instanceof RespawnAnchorBlock)||RespawnAnchorBlock.canSetSpawn(level,cursor))continue;
             var b=world.getBlockAt(x,y,z);
-            if(state.getValue(RespawnAnchorBlock.CHARGE)==0&&!loading
-                &&!(tick<=bout.opponentAnchorUntil&&b.equals(bout.opponentAnchor)))continue;
+            boolean charged=state.getValue(RespawnAnchorBlock.CHARGE)>0;
+            boolean immediate=charged||loading||tick<=bout.opponentAnchorUntil&&b.equals(bout.opponentAnchor);
+            if(!charged&&!canCharge)continue;
             if(!combatCell(b.getLocation()))continue;
             var point=center(b,.5);
             if(ownEye.distanceToSqr(point)>121)continue;
             float damage=BlastDamage.exposureDamage(player,point,true,null);
-            if((best==null||damage>best.damage())
-                &&aimBlock(enemyEye,reach,b,false,null)!=null)best=new BlastThreat(point,true,damage,true);
+            if(betterThreat(best,damage,immediate)
+                &&aimBlock(enemyEye,reach,b,false,null)!=null)best=new BlastThreat(point,true,damage,immediate);
         }
         for(var entity:opponent.getNearbyEntities(4,4,4))if(entity instanceof EnderCrystal crystal&&NativeControl.reach(opponent,crystal)<=3){
             var at=crystal.getLocation();
             var point=new Vec3(at.getX(),at.getY(),at.getZ());
             if(ownEye.distanceToSqr(point)>169)continue;
             float damage=BlastDamage.exposureDamage(player,point,false,null);
-            if((best==null||damage>best.damage())
+            if(betterThreat(best,damage,true)
                 &&NativeControl.sonMeleeLook(enemyEye,crystal.getBoundingBox(),3)!=null)best=new BlastThreat(point,false,damage,true);
         }
         if(best==null&&(wielding==Material.RESPAWN_ANCHOR
@@ -528,6 +885,28 @@ final class CrystalActions {
             }
         }
         return best;
+    }
+
+    private static boolean betterThreat(BlastThreat best,float damage,boolean immediate){
+        return damage>0&&(best==null||damage*(immediate?1:.65f)>best.damage()*(best.placed()?1:.65f));
+    }
+
+    private static boolean avoidRepeatBlast(NativeControl.Actor actor,Player opponent,Bout bout,int tick,
+                                             Map<String,Object> receipt){
+        if(bout.repeatedBlasts<2||tick-bout.lastEnemyBlastTick>28)return false;
+        var origin=bout.lastEnemyBlast;
+        var eye=eye(opponent);
+        if(eye.distanceToSqr(origin)>Math.pow(range(opponent)+1.4,2))return false;
+        var player=actor.player();
+        float exposure=BlastDamage.exposureDamage(player,origin,true,null);
+        if(exposure<2.5f)return false;
+        if(pressureCover(actor,bout,origin,tick,receipt)!=null){
+            receipt.put("repeatAnchorCover",true);hold(bout,receipt);return true;
+        }
+        var incoming=new BlastThreat(origin,true,exposure,false);
+        var route=blastRun(player,opponent,incoming,false);
+        if(route==null||route.damage()>exposure-.45f)return false;
+        return stepRoute(bout,new UhcTools.Route(route.heading(),"blast-escape-repeat"),receipt);
     }
 
     static boolean urgentBlast(float damage,double health){
@@ -611,7 +990,6 @@ final class CrystalActions {
         if(threat==null&&tick>bout.escapePearlUntil)return false;
         var run=threat==null?null:blastRun(player,opponent,threat,false);
         if(threat!=null&&!threat.placed()&&run==null&&tick>bout.escapePearlUntil)return false;
-        UhcTools.stopMining(actor);
         if(threat!=null){
             receipt.put("incomingBlast",Map.of("type",threat.anchor()?"anchor":"crystal","damage",threat.damage(),
                 "origin",List.of(threat.origin().x,threat.origin().y,threat.origin().z),"placed",threat.placed()));
@@ -626,6 +1004,16 @@ final class CrystalActions {
                     "flightTicks",pearl.landing().ticks(),"damage",pearl.damage()));
             }
         }
+        if(threat!=null&&run==null&&tick>bout.escapePearlUntil){
+            var escape=bout.positioning.escapeBlast(actor,opponent,threat.origin(),threat.anchor(),tick);
+            if(escape!=null){
+                UhcTools.stopMining(actor);
+                return stepRoute(bout,escape,receipt);
+            }
+            var opening=UhcTools.clearBlastExit(actor,opponent,threat.origin(),threat.anchor(),threat.damage());
+            if(opening!=null)return stepRoute(bout,opening,receipt);
+        }
+        UhcTools.stopMining(actor);
         String action=tick<=bout.escapePearlUntil?"blast-escape-pearl":run==null?"blast-escape-blocked":"blast-escape-run";
         bout.waitRoute=new UhcTools.Route(run==null?new Vector():run.heading(),action);
         waitReceipt(bout,receipt);
@@ -652,6 +1040,11 @@ final class CrystalActions {
     }
 
     private static Block pressureCover(NativeControl.Actor actor,Bout bout,Vec3 origin,int tick,Map<String,Object> receipt){
+        return pressureCover(actor,bout,origin,true,tick,receipt);
+    }
+
+    private static Block pressureCover(NativeControl.Actor actor,Bout bout,Vec3 origin,boolean anchor,int tick,
+                                       Map<String,Object> receipt){
         var player=actor.player();
         if(!player.isOnGround()||actor.handle.handActionLocked()||amount(player,1,Material.OBSIDIAN)==0)return null;
         var own=player.getLocation();
@@ -660,13 +1053,13 @@ final class CrystalActions {
         direction.normalize();
         var eye=player.getEyeLocation();
         double reach=range(player);
-        float best=BlastDamage.exposureDamage(player,origin,true,null);
+        float best=BlastDamage.exposureDamage(player,origin,anchor,null);
         if(best<.65)return null;
         Block choice=null;
         for(double distance:new double[]{.75,1.05,1.4,1.8})for(int turn:new int[]{0,24,-24}){
             var cell=own.clone().add(direction.clone().rotateAroundY(Math.toRadians(turn)).multiply(distance)).getBlock();
             if(!canPlace(cell)||!emptyPlacement(cell)||placementClick(eye,reach,cell,null,null)==null)continue;
-            float damage=BlastDamage.exposureDamage(player,origin,true,cell);
+            float damage=BlastDamage.exposureDamage(player,origin,anchor,cell);
             if(damage<best-.4){
                 best=damage;
                 choice=cell;
@@ -726,26 +1119,55 @@ final class CrystalActions {
     private static boolean stepRoute(Bout bout,UhcTools.Route route,Map<String,Object> receipt){
         if(route==null)return false;
         bout.waitRoute=route;
+        bout.positioning.routeSelected(route.action(),bout.decidedTick);
+        if(route.heading().lengthSquared()>.05&&!route.action().startsWith("blast-escape")
+            &&!route.action().startsWith("crystal-block-")){
+            bout.lastStride=route;
+            bout.lastStrideTick=bout.decidedTick;
+        }
         waitReceipt(bout,receipt);
         return true;
     }
 
-    static Map<String,Object> execute(NativeControl.Actor actor,Player opponent,Vector velocity,int tick){
+    private static boolean attackCrystal(NativeControl.Actor actor,Player opponent,Bout bout,boolean hasCrystals,
+                                         int tick,Map<String,Object> receipt){
+        var player=actor.player();
+        if(actor.lastDispatchTick==tick)return false;
+        var base=hasCrystals?select(player,opponent,false,null,player.getLocation(),opponent.getLocation(),
+            null,false,receipt):null;
+        if(base==null)return false;
+        UhcTools.stopMining(actor);
+        if(!spawnCrystal(actor,opponent,base,tick,receipt))return false;
+        receipt.put("crystalMode",true);holdAfterBlast(actor,opponent,bout,receipt);return true;
+    }
+
+    static Map<String,Object> execute(NativeControl.Actor actor,Player opponent,Vector velocity,int tick,boolean swordOrder){
         Player player=actor.player();
         if(player.getGameMode()!=GameMode.SURVIVAL||player.getWorld()!=opponent.getWorld())return Map.of();
         Bout bout=bout(actor);
         if(bout.decidedTick==tick){
             if(bout.waitRoute!=null){var repeat=new LinkedHashMap<String,Object>();waitReceipt(bout,repeat);return repeat;}
+            if(bout.swordControl&&swordOrder)return Map.of("swordControl",true);
+            if(bout.blastStride!=null)return Map.of("holdPosition",true,"blastStride",true,"anchorHeading",bout.blastStride);
             return bout.hold?Map.of("holdPosition",true):Map.of();
         }
         bout.decidedTick=tick;bout.hold=false;bout.waitRoute=null;
+        bout.swordControl=false;bout.blastStride=null;
         var receipt=new LinkedHashMap<String,Object>();
+        if(!bout.pickups.isEmpty()){
+            receipt.put("minedItemsPickedUp",Map.copyOf(bout.pickups));
+            bout.pickups.clear();
+        }
         restoreAppleSlot(player,bout,receipt);
-        restockObsidian(player);
+        restock(player,Material.OBSIDIAN,1);
+        restock(player,Material.RESPAWN_ANCHOR,5);
+        restock(player,Material.GLOWSTONE,6);
         if(equipTotem(player))receipt.put("totemEquipped",true);
         var own=player.getLocation();
         var enemy=opponent.getLocation();
         if(!combatCell(own)||!combatCell(enemy))return receipt;
+        observeMiningApproach(bout,own,enemy,tick);
+        int idle=bout.positioning.observeProgress(player,opponent,tick,receipt);
         double distance=own.distanceSquared(enemy);
         boolean anchor=anchorReady(actor);
         boolean crystal=amount(player,2,Material.END_CRYSTAL)>0;
@@ -755,8 +1177,18 @@ final class CrystalActions {
         boolean opponentSheltering=distance<=144&&(roof!=null||opponentInCover(opponent,bout)||head.equals(bout.sealedHead));
         boolean anchorCover=anchor&&opponentSheltering;
         var existingFoot=opponentSheltering?existingFootAnchor(actor,opponent):null;
-        boolean criticalHeal=effectiveHealth(player)<=8&&canStartApple(actor);
-        var threat=blastThreat(player,opponent,bout,tick);
+        boolean criticalHeal=effectiveHealth(player)<=12&&canStartApple(actor);
+        var threat=bout.observedThreatTick==tick?bout.observedThreat:blastThreat(player,opponent,bout,tick);
+        bout.observedThreatTick=-1;
+        UhcTools.interruptCrystalMining(actor,opponent);
+        boolean reclaimSafe=(crystal||amount(player,6,Material.GLOWSTONE)>0||bout.positioning.resupplying(tick))
+            &&(threat==null||threat.damage()<=.75f)
+            &&!canStartApple(actor)&&obsidianMiningWindow(actor,opponent,bout.reclaimBlock!=null);
+        if(!reclaimSafe&&bout.reclaimBlock!=null){
+            UhcTools.stopMining(actor);
+            bout.reclaimBlock=null;
+            bout.anchorMiningStand=null;
+        }
         if(anchorCover&&threat!=null&&threat.anchor()&&threat.placed()&&threat.damage()>1.5){
             rememberPressure(bout,threat.origin(),tick);
         }
@@ -765,13 +1197,105 @@ final class CrystalActions {
             float damage=BlastDamage.exposureDamage(player,threat.origin(),true,null);
             threat=new BlastThreat(threat.origin(),true,damage,true);
         }
-        if(briefBlastRetreat(actor,opponent,bout,threat,tick,receipt))return receipt;
+        if(threat!=null&&!threat.placed()&&threat.anchor()&&threat.damage()>=4
+            &&pressureCover(actor,bout,threat.origin(),tick,receipt)!=null){
+            hold(bout,receipt);
+            return receipt;
+        }
         if(emergencyDefense(actor,opponent,bout,threat,tick,receipt))return receipt;
         if(receipt.containsKey("siegeDefenseCover")){hold(bout,receipt);return receipt;}
         if(tick<=bout.pearlUntil){hold(bout,receipt);return receipt;}
         bout.pearlUntil=-1;
 
-        if(criticalHeal&&startApple(actor,bout,receipt))return receipt;
+        if(criticalHeal&&recoverApple(actor,opponent,bout,threat,tick,receipt))return receipt;
+        var incoming=incomingPearl(actor,opponent);
+        if(incoming!=null){
+            preparePearlContact(actor,bout,opponent,incoming,tick,receipt);
+            return receipt;
+        }
+        if(distance<=196&&attackExistingExplosive(actor,opponent,bout,tick,receipt))return receipt;
+        if(briefBlastRetreat(actor,opponent,bout,threat,tick,receipt))return receipt;
+        if(avoidRepeatBlast(actor,opponent,bout,tick,receipt))return receipt;
+        // A high opponent exposes their feet to a low crystal. Take that
+        // damage window before beginning the slower cover or approach sequence.
+        boolean highTarget=distance<=64&&enemy.getY()-own.getY()>=.8;
+        if(highTarget&&attackCrystal(actor,opponent,bout,crystal,tick,receipt)){
+            receipt.put("lowGroundCrystal",true);
+            return receipt;
+        }
+        double meleeReach=NativeControl.reach(player,opponent);
+        boolean directMelee=meleeReach<=3&&NativeControl.sonMeleeLook(player.getEyeLocation(),opponent.getBoundingBox(),3)!=null;
+        boolean visible=directMelee||player.hasLineOfSight(opponent);
+        if(visible&&meleeReach<=3.45)bout.closeUntil=tick+8;
+        boolean closeExchange=visible&&(!opponentSheltering||directMelee)
+            &&(meleeReach<=3.45||tick<=bout.closeUntil&&meleeReach<=4.7);
+        if((swordOrder&&threat==null)||closeExchange){
+            if(distance<=100&&!hurtImmune(opponent)){
+                if(closeExchange&&distance<=12.25&&anchor&&closeCoveredAnchor(actor,opponent,bout,tick,receipt))return receipt;
+                if(!highTarget&&attackCrystal(actor,opponent,bout,crystal,tick,receipt))return receipt;
+                if(tryAnchor(actor,opponent,bout,tick,anchor,receipt))return receipt;
+                if(receipt.containsKey("crystalSpawned")||receipt.containsKey("anchorConsumed")){
+                    hold(bout,receipt);
+                    return receipt;
+                }
+            }
+            if(swordOrder&&threat==null&&(!bout.positioning.correcting(tick)||directMelee)){
+                if(!anchor&&!crystal&&recoverApple(actor,opponent,bout,threat,tick,receipt))return receipt;
+                UhcTools.stopMining(actor);
+                bout.swordControl=true;
+                receipt.put("swordControl",true);
+                return receipt;
+            }
+            if(closeExchange&&(threat==null||threat.damage()<1.5f)){
+                UhcTools.stopMining(actor);
+                if(directMelee&&meleeStrike(actor,opponent,receipt))return receipt;
+                if(stepRoute(bout,bout.positioning.closeFootwork(player,opponent,meleeReach,tick),receipt))return receipt;
+            }
+        }
+        if((threat==null||threat.damage()<=.75f)&&stepRoute(bout,takeMinedDrop(actor,opponent,bout,tick,receipt),receipt))
+            return receipt;
+        if(reclaimSafe&&(bout.reclaimBlock!=null||bout.positioning.resupplying(tick))
+            &&stepRoute(bout,reclaimBlocks(actor,opponent,bout,tick,receipt),receipt))return receipt;
+        if(bout.positioning.reentering()&&!closeExchange&&distance<=64&&!obsidianRoof&&!opponentSheltering
+            &&!hurtImmune(opponent)){
+            if(!highTarget&&attackCrystal(actor,opponent,bout,crystal,tick,receipt))return receipt;
+            if(tryAnchor(actor,opponent,bout,tick,anchor,receipt))return receipt;
+            if(receipt.containsKey("crystalSpawned")||receipt.containsKey("anchorConsumed")){
+                hold(bout,receipt);
+                return receipt;
+            }
+        }
+        if((threat==null||threat.damage()<=.75f)
+            &&stepRoute(bout,UhcTools.continueRearCut(actor,opponent),receipt))return receipt;
+        var wallRoute=bout.positioning.resolveWall(actor,opponent,visible,obsidianRoof,anchor,crystal,
+            threat==null?null:threat.origin(),threat!=null&&threat.anchor(),tick,idle,receipt);
+        if(wallRoute!=null){
+            UhcTools.stopMining(actor);
+            stepRoute(bout,wallRoute,receipt);
+            return receipt;
+        }
+        if(bout.positioning.wallExitNeeded(tick)&&(threat==null||threat.damage()<=.75f)
+            &&stepRoute(bout,UhcTools.clearRear(actor,opponent),receipt))return receipt;
+        if(bout.positioning.wallExitNeeded(tick)&&(threat==null||threat.damage()<=.75f)){
+            var exit=bout.positioning.walkWallExit(player,opponent,tick);
+            if(exit!=null){
+                UhcTools.stopMining(actor);
+                stepRoute(bout,exit,receipt);
+                return receipt;
+            }
+            if(!visible&&bout.positioning.wallPearlNeeded(tick)
+                &&escapeBlockedWall(actor,opponent,bout,tick,receipt))return receipt;
+        }
+        if(stepRoute(bout,UhcTools.crystalSelfEscape(actor,opponent,tick),receipt))return receipt;
+        var recovery=tick<=bout.pearlContactUntil?null:bout.positioning.recover(actor,opponent,obsidianRoof,anchor,crystal,
+            threat==null?null:threat.origin(),threat!=null&&threat.anchor(),tick);
+        if(recovery!=null){
+            if(!recovery.action().endsWith("-cutting"))UhcTools.stopMining(actor);
+            stepRoute(bout,recovery,receipt);
+            return receipt;
+        }
+        if(tick>bout.pearlContactUntil&&!highTarget
+            &&stepRoute(bout,UhcTools.continueOpening(actor,opponent),receipt))return receipt;
         if(!criticalHeal&&!obsidianRoof&&opponentSheltering&&headRingClosed(head)&&existingFoot!=null
             &&useExistingFootAnchor(actor,opponent,existingFoot,tick,receipt))return receipt;
         var pressure=anchorCover&&tick<=bout.shelterPressureUntil?bout.shelterPressure:null;
@@ -786,64 +1310,44 @@ final class CrystalActions {
             waitOutShelter(actor,opponent,bout,distance,receipt);
             return receipt;
         }
-        if(distance<=12.25&&anchor&&!opponentSheltering&&!hurtImmune(opponent)
+        if(!closeExchange&&distance<=12.25&&anchor&&!opponentSheltering&&!hurtImmune(opponent)
             &&closeCoveredAnchor(actor,opponent,bout,tick,receipt))return receipt;
         if(distance<=64){
             if(opponentSheltering&&(anchor||existingFoot!=null)){
                 if(!headRingClosed(head)){
-                    closeHeadRing(actor,bout,head,tick,receipt);
-                    return receipt;
+                    if(closeHeadRing(actor,bout,head,tick,receipt))return receipt;
+                    if(stepRoute(bout,UhcTools.clearCrystalOpening(actor,opponent,bout.placedBlocks,true),receipt))return receipt;
+                }else{
+                    bout.sealedHead=head;
+                    if(existingFoot!=null&&hurtImmune(opponent)){
+                        hold(bout,receipt);
+                        return receipt;
+                    }
+                    if(anchor&&siegeAnchor(actor,opponent,bout,tick,pressure,receipt))return receipt;
                 }
-                bout.sealedHead=head;
-                if(existingFoot!=null&&hurtImmune(opponent)){
-                    hold(bout,receipt);
-                    return receipt;
-                }
-                if(anchor&&siegeAnchor(actor,opponent,bout,tick,pressure,receipt))return receipt;
                 if(roof!=null&&roof.getType()==Material.GLOWSTONE
                     &&openGlowstoneRoof(actor,opponent,bout,roof,crystal,tick,receipt))return receipt;
-                if(existingFoot!=null){
-                    stepRoute(bout,UhcTools.crystalPursuit(player,opponent),receipt);
-                    return receipt;
-                }
+                if(existingFoot!=null&&stepRoute(bout,UhcTools.crystalPursuit(player,opponent),receipt))return receipt;
             }
-            var existing=bestCrystal(player,opponent);
-            if(existing!=null){
-                UhcTools.stopMining(actor);
-                if(hitCrystal(actor,existing,tick,receipt)){
-                    receipt.put("crystalMode",true);hold(bout,receipt);return receipt;
-                }
-            }
-            var base=crystal?select(player,opponent,false,null):null;
-            if(base!=null){
-                UhcTools.stopMining(actor);
-                if(spawnCrystal(actor,opponent,base,tick,receipt)){
-                    receipt.put("crystalMode",true);hold(bout,receipt);return receipt;
-                }
-            }
-            if(!anchorCover&&tryAnchor(actor,opponent,bout,tick,anchor,receipt))return receipt;
+            if(!closeExchange&&!highTarget&&attackCrystal(actor,opponent,bout,crystal,tick,receipt))return receipt;
+            if(!closeExchange&&!anchorCover&&tryAnchor(actor,opponent,bout,tick,anchor,receipt))return receipt;
         }
         if(anchorCover&&distance>64&&tick<=bout.counterUntil
             &&shelterPearl(actor,opponent,bout,tick,pressure,shelterAnchorCells(enemy),receipt))return receipt;
-        if(!anchor&&!crystal){
-            startApple(actor,bout,receipt);
-            return receipt;
-        }
-        if(anchorCover&&stepRoute(bout,UhcTools.crystalPursuit(player,opponent),receipt))return receipt;
-        if(distance<=9&&reachSword(player,opponent)){
-            UhcTools.stopMining(actor);
-            receipt.put("fatherMelee",true);
-            return receipt;
-        }
-        if(distance>=36&&player.getHealth()<player.getMaxHealth()-1&&startApple(actor,bout,receipt))return receipt;
+        if(!anchor&&!crystal&&recoverApple(actor,opponent,bout,threat,tick,receipt))return receipt;
+        if(!closeExchange&&meleeStrike(actor,opponent,receipt))return receipt;
+        // Minor chip damage takes an available eating window, but does not
+        // alternate between chasing and opening a retreat at the range edge.
+        if(player.getHealth()<player.getMaxHealth()-1&&canStartApple(actor)
+            &&(threat==null||threat.damage()<=.75f)
+            &&(distance>144||distance>=36&&!player.hasLineOfSight(opponent))
+            &&startApple(actor,bout,receipt))return receipt;
         if(distance<=144&&pursuitPearl(actor,opponent,bout,velocity,anchor,crystal,tick,receipt))return receipt;
+        if(reclaimSafe&&stepRoute(bout,reclaimBlocks(actor,opponent,bout,tick,receipt),receipt))return receipt;
+        if((threat==null||threat.damage()<1.5f)
+            &&stepRoute(bout,bout.positioning.approach(actor,opponent,visible,tick),receipt))return receipt;
         UhcTools.Route route=UhcTools.clearCrystalOpening(actor,opponent,bout.placedBlocks,false);
-        if(route==null)route=UhcTools.crystalPursuit(player,opponent);
-        if(route==null){
-            var around=UhcTools.aroundWall(actor,opponent,tick);
-            if(around!=null)route=new UhcTools.Route(around,"crystal-detour");
-        }
-        if(route==null){
+        if(route==null&&visible&&(threat==null||threat.damage()<1.5f)){
             var offset=UhcTools.crystalReposition(player,opponent,false,tick/12);
             if(offset.lengthSquared()>.01)route=new UhcTools.Route(offset,"crystal-angle");
         }
@@ -857,6 +1361,42 @@ final class CrystalActions {
             new Vector(0,1,0),1.15,FluidCollisionMode.NEVER,true);
         if(roof==null||roof.getHitBlock()==null||roof.getHitBlock().getType()==Material.BARRIER)return null;
         return roof.getHitBlock();
+    }
+
+    private static boolean escapeBlockedWall(NativeControl.Actor actor,Player opponent,Bout bout,int tick,
+                                             Map<String,Object> receipt){
+        var player=actor.player();
+        if(!player.isOnGround()||tick-bout.lastWallPearlTick<100||!pearlAvailable(actor,bout,tick))return false;
+        bout.pearlRetry=tick+14;
+        if(effectiveHealth(player)<=BlastDamage.pearlDamage(player)+5)return false;
+        var own=player.getLocation();
+        var enemy=opponent.getLocation();
+        var away=own.toVector().subtract(enemy.toVector()).setY(0);
+        if(away.lengthSquared()<.01)return false;
+        away.normalize();
+        Location bestLook=null;
+        PearlLanding bestLanding=null;
+        double best=own.distance(enemy)+1.6;
+        for(int turn:new int[]{0,35,-35,70,-70,95,-95})for(int pitch:new int[]{12,-10}){
+            var aim=player.getEyeLocation().setDirection(away.clone().rotateAroundY(Math.toRadians(turn)));
+            aim.setPitch(pitch);
+            var landing=predictPearl(actor,opponent,aim);
+            if(landing==null||own.distanceSquared(landing.impact())<6.25
+                ||landing.impact().getBlockY()>enemy.getBlockY()
+                ||!UhcTools.crystalEscapeLanding(player,landing.impact())
+                ||returnsToPearlOrigin(bout.lastTacticalPearlOrigin,landing,tick-bout.lastTacticalPearlTick))continue;
+            double value=landing.impact().distance(enemy)-.13*landing.ticks();
+            var eye=opponent.getEyeLocation();
+            var to=landing.impact().clone().add(0,1.45,0).toVector().subtract(eye.toVector());
+            if(eye.getWorld().rayTraceBlocks(eye,to,to.length(),FluidCollisionMode.NEVER,true)!=null)value+=1;
+            if(value>best){best=value;bestLanding=landing;bestLook=aim;}
+        }
+        return bestLanding!=null&&launchAttackPearl(actor,bout,bestLook,bestLanding,null,"wall-withdrawal",tick,receipt);
+    }
+
+    private static boolean favorableHeight(Location own,Location enemy){
+        int difference=own.getBlockY()-enemy.getBlockY();
+        return difference>=-1&&difference<=0;
     }
 
     private static boolean opponentInCover(Player opponent,Bout bout){
@@ -877,7 +1417,8 @@ final class CrystalActions {
 
     private static void waitOutShelter(NativeControl.Actor actor,Player opponent,Bout bout,double distance,Map<String,Object> receipt){
         UhcTools.stopMining(actor);
-        if(distance>=36&&startApple(actor,bout,receipt))return;
+        if(distance>=36&&recoverApple(actor,opponent,bout,blastThreat(actor.player(),opponent,bout,Bukkit.getCurrentTick()),
+            Bukkit.getCurrentTick(),receipt))return;
         if(distance<49){
             var away=UhcTools.crystalReposition(actor.player(),opponent,true,0);
             if(away.lengthSquared()>.01){
@@ -942,8 +1483,11 @@ final class CrystalActions {
         return canPlace(support)&&placementClick(eye,reach,support,null,null)!=null?support:null;
     }
 
-    private static void closeHeadRing(NativeControl.Actor actor,Bout bout,Block head,int tick,Map<String,Object> receipt){
+    private static boolean closeHeadRing(NativeControl.Actor actor,Bout bout,Block head,int tick,Map<String,Object> receipt){
         var player=actor.player();
+        int reserve=amount(player,2,Material.END_CRYSTAL)>0?8:0;
+        int available=materialStock(player,Material.OBSIDIAN)-reserve;
+        if(available<=0)return false;
         var eye=player.getEyeLocation();
         var own=player.getLocation();
         double reach=range(player);
@@ -956,15 +1500,15 @@ final class CrystalActions {
         try{
             player.setSneaking(true);
             for(var wall:walls){
-                if(amount(player,1,Material.OBSIDIAN)==0)break;
+                if(available<=0||amount(player,1,Material.OBSIDIAN)==0)break;
                 var cell=ringPlacement(eye,reach,wall);
                 if(cell==null)continue;
                 if(click(actor,1,Material.OBSIDIAN,placementClick(eye,reach,cell,null,null,true))!=1
                     ||cell.getType()!=Material.OBSIDIAN)continue;
-                placed.add(coordinates(cell));
-                if(!cell.equals(wall)&&emptyPlacement(wall)&&amount(player,1,Material.OBSIDIAN)>0
+                placed.add(coordinates(cell));available--;
+                if(available>0&&!cell.equals(wall)&&emptyPlacement(wall)&&amount(player,1,Material.OBSIDIAN)>0
                     &&click(actor,1,Material.OBSIDIAN,placementClick(eye,reach,wall,null,null,true))==1
-                    &&wall.getType()==Material.OBSIDIAN)placed.add(coordinates(wall));
+                    &&wall.getType()==Material.OBSIDIAN){placed.add(coordinates(wall));available--;}
             }
         }finally{player.setSneaking(sneaking);}
         if(!placed.isEmpty())receipt.put("shelterHeadBlocks",placed);
@@ -973,7 +1517,7 @@ final class CrystalActions {
             bout.shelterSealedAt=tick;
             receipt.put("shelterHeadSealed",coordinates(head));
             hold(bout,receipt);
-            return;
+            return true;
         }
         Location next=null;
         double best=Double.POSITIVE_INFINITY;
@@ -994,8 +1538,9 @@ final class CrystalActions {
                 }
             }
         }
-        if(next!=null){stepRoute(bout,shelterWalk(own,next),receipt);return;}
-        hold(bout,receipt);
+        if(next!=null&&stepRoute(bout,shelterWalk(own,next),receipt))return true;
+        if(placed.isEmpty())return false;
+        hold(bout,receipt);return true;
     }
 
     private static boolean siegeAnchor(NativeControl.Actor actor,Player opponent,Bout bout,int tick,Vec3 pressure,
@@ -1196,8 +1741,7 @@ final class CrystalActions {
         var player=actor.player();
         var own=player.getLocation();
         var enemy=opponent.getLocation();
-        if(tick<bout.pearlRetry||!player.isOnGround()||own.distanceSquared(enemy)<16
-            ||amount(player,7,Material.ENDER_PEARL)==0||player.hasCooldown(Material.ENDER_PEARL))return false;
+        if(!pearlAvailable(actor,bout,tick)||!player.isOnGround()||own.distanceSquared(enemy)<16)return false;
         bout.pearlRetry=tick+8;
         float cost=BlastDamage.pearlDamage(player);
         double health=effectiveHealth(player);
@@ -1213,9 +1757,10 @@ final class CrystalActions {
             if(!combatCell(goal)||goal.distanceSquared(own)<3)continue;
             var look=eye.clone().setDirection(goal.toVector().subtract(eye.toVector()));
             var landing=predictPearl(actor,opponent,look);
-            if(landing==null||own.distanceSquared(landing.position())<3
+            if(landing==null||!favorableHeight(landing.position(),enemy)||own.distanceSquared(landing.position())<3
                 ||!UhcTools.crystalEscapeLanding(player,landing.position())
-                ||!UhcTools.crystalEscapeLanding(player,landing.impact()))continue;
+                ||!UhcTools.crystalEscapeLanding(player,landing.impact())
+                ||!attackPearlSavesTime(player,bout,landing,tick))continue;
             float incoming=pressure==null?0:Math.max(
                 BlastDamage.exposureDamage(player,pressure,true,null,landing.position()),
                 BlastDamage.exposureDamage(player,pressure,true,null,landing.impact()));
@@ -1225,20 +1770,12 @@ final class CrystalActions {
             var attack=shelterAnchorAt(player,opponent,landing.position(),options,bout.failedAnchor,tick<bout.retryAnchorAt);
             if(attack==null||attack.damage().self()+cost+incoming>=health)continue;
             double score=attack.damage().value()-incoming-cost-.2*landing.ticks();
-            if(best==null||score>best.score())best=new ShelterPearl(look,landing,attack,score);
+            if(score>.75&&(best==null||score>best.score()))best=new ShelterPearl(look,landing,attack,score);
         }
-        if(best==null)return false;
-        UhcTools.stopMining(actor);
-        if(!throwPearl(actor,best.look()))return false;
-        bout.pearlUntil=tick+best.landing().ticks()+4;
+        if(best==null||!launchAttackPearl(actor,bout,best.look(),best.landing(),best.attack().anchor(),"shelter-anchor",tick,receipt))
+            return false;
         bout.shelterStand=null;
         bout.shelterFlank=null;
-        var at=best.landing().position();
-        receipt.put("pearlThrown",true);
-        receipt.put("pearlMode","shelter-anchor");
-        receipt.put("pearlPlan",Map.of("landing",List.of(at.getX(),at.getY(),at.getZ()),
-            "flightTicks",best.landing().ticks(),"blast",coordinates(best.attack().anchor())));
-        hold(bout,receipt);
         return true;
     }
 
@@ -1318,10 +1855,65 @@ final class CrystalActions {
     private static boolean tryAnchor(NativeControl.Actor actor,Player opponent,Bout bout,int tick,
                                      boolean anchor,Map<String,Object> receipt){
         if(finishPendingAnchor(actor,opponent,bout,tick,receipt))return true;
-        var selected=anchor?select(actor.player(),opponent,true,tick<bout.retryAnchorAt?bout.failedAnchor:null):null;
+        var player=actor.player();
+        var selected=anchor?select(player,opponent,true,tick<bout.retryAnchorAt?bout.failedAnchor:null,
+            player.getLocation(),opponent.getLocation(),null,false,receipt):null;
         return selected!=null&&attackAnchor(actor,opponent,bout,tick,selected,receipt);
     }
 
+    private static boolean attackExistingExplosive(NativeControl.Actor actor,Player opponent,Bout bout,int tick,
+                                                    Map<String,Object> receipt){
+        var crystal=actor.lastDispatchTick==tick?null:bestCrystal(actor.player(),opponent);
+        var anchor=bestPlacedAnchor(actor,opponent,bout,tick);
+        if(crystal!=null&&(anchor==null||crystal.score().value()>=anchor.damage().value())
+            &&attackExistingCrystal(actor,opponent,bout,crystal,tick,receipt))return true;
+        if(anchor!=null){
+            UhcTools.stopMining(actor);
+            if(finishAnchor(actor,opponent,anchor.block(),anchor.damage(),receipt)){
+                receipt.put("reusedAnchor",coordinates(anchor.block()));
+                receipt.put("anchorPriority",true);
+                holdAfterBlast(actor,opponent,bout,receipt);
+                return true;
+            }
+            bout.failedAnchor=anchor.block();bout.retryAnchorAt=tick+8;
+            if(receipt.containsKey("glowstoneConsumed")){hold(bout,receipt);return true;}
+        }
+        return crystal!=null&&attackExistingCrystal(actor,opponent,bout,crystal,tick,receipt);
+    }
+
+    private static boolean attackExistingCrystal(NativeControl.Actor actor,Player opponent,Bout bout,CrystalHit hit,int tick,
+                                                 Map<String,Object> receipt){
+        UhcTools.stopMining(actor);
+        if(!hitCrystal(actor,hit,tick,receipt))return false;
+        receipt.put("reusedCrystal",coordinates(hit.crystal().getLocation().getBlock()));
+        receipt.put("crystalMode",true);
+        holdAfterBlast(actor,opponent,bout,receipt);
+        return true;
+    }
+
+    private static PlacedAnchor bestPlacedAnchor(NativeControl.Actor actor,Player opponent,Bout bout,int tick){
+        var player=actor.player();
+        var own=player.getLocation();
+        var ore=amount(player,6,Material.GLOWSTONE)>0;
+        var world=own.getWorld();
+        var level=actor.handle.level();
+        var cursor=new BlockPos.MutableBlockPos();
+        PlacedAnchor best=null;
+        for(int dx=-4;dx<=4;dx++)for(int dz=-4;dz<=4;dz++)for(int dy=-2;dy<=2;dy++){
+            if(dx*dx+dz*dz+dy*dy>21)continue;
+            cursor.set(own.getBlockX()+dx,own.getBlockY()+dy,own.getBlockZ()+dz);
+            var block=level.getBlockState(cursor);
+            if(!(block.getBlock() instanceof RespawnAnchorBlock)||block.getValue(RespawnAnchorBlock.CHARGE)==0&&!ore
+                ||RespawnAnchorBlock.canSetSpawn(level,cursor))continue;
+            var cell=world.getBlockAt(cursor.getX(),cursor.getY(),cursor.getZ());
+            if(!combatCell(cell.getLocation())||tick<bout.retryAnchorAt&&cell.equals(bout.failedAnchor)
+                ||aimBlock(player,cell,false)==null)continue;
+            var score=BlastDamage.estimate(player,opponent,center(cell,.5),true,null);
+            if(safeAttack(score,player,opponent)&&(best==null||score.value()>best.damage().value()))
+                best=new PlacedAnchor(cell,score);
+        }
+        return best;
+    }
     private static boolean finishPendingAnchor(NativeControl.Actor actor,Player opponent,Bout bout,int tick,
                                                Map<String,Object> receipt){
         var player=actor.player();
@@ -1331,7 +1923,7 @@ final class CrystalActions {
             if(tick<=bout.pendingUntil&&pending.getType()==Material.RESPAWN_ANCHOR){
                 var score=BlastDamage.estimate(player,opponent,center(pending,.5),true,null);
                 if(finishAnchor(actor,opponent,pending,score,receipt)){
-                    receipt.put("anchorPriority",true);hold(bout,receipt);return true;
+                    receipt.put("anchorPriority",true);holdAfterBlast(actor,opponent,bout,receipt);return true;
                 }
             }
         }
@@ -1362,7 +1954,7 @@ final class CrystalActions {
             return false;
         }
         receipt.put("anchorPriority",true);
-        hold(bout,receipt);
+        holdAfterBlast(actor,opponent,bout,receipt);
         return true;
     }
 
@@ -1410,6 +2002,24 @@ final class CrystalActions {
             &&opponent.getNoDamageTicks()<=opponent.getMaximumNoDamageTicks()/2
             &&NativeControl.sonMeleeLook(player.getEyeLocation(),opponent.getBoundingBox(),3)!=null;
     }
+    private static boolean meleeStrike(NativeControl.Actor actor,Player opponent,Map<String,Object> receipt){
+        var player=actor.player();
+        if(NativeControl.reach(player,opponent)>3||!reachSword(player,opponent))return false;
+        UhcTools.stopMining(actor);
+        receipt.put("fatherMelee",true);
+        if(player.getCooledAttackStrength(.5f)>.9){
+            if(player.isOnGround()&&player.getFoodLevel()>6&&opponent.getY()<=player.getY()+.6)
+                receipt.put("fatherKnockback",true);
+            else if(!player.isOnGround()&&player.getFallDistance()>0&&player.getY()<=opponent.getY()+1)
+                receipt.put("fatherFallingStrike",true);
+        }
+        return true;
+    }
+    static void meleeLanded(NativeControl.Actor actor,int tick){
+        var bout=bout(actor);
+        bout.positioning.madeContact(tick);
+        bout.closeUntil=tick+8;
+    }
     private static void restoreAppleSlot(Player player,Bout bout,Map<String,Object> receipt){
         if(bout.appleReturnSlot<0)return;
         var inventory=player.getInventory();
@@ -1423,6 +2033,42 @@ final class CrystalActions {
     static boolean eatingApple(Player player){
         return player.hasActiveItem()&&player.getActiveItem().getType()==Material.GOLDEN_APPLE
             &&player.getInventory().getItemInMainHand().getType()==Material.GOLDEN_APPLE;
+    }
+    private static boolean recoverApple(NativeControl.Actor actor,Player opponent,Bout bout,BlastThreat threat,
+                                        int tick,Map<String,Object> receipt){
+        if(!canStartApple(actor))return false;
+        var player=actor.player();
+        var at=player.getLocation();
+        var enemy=opponent.getLocation();
+        var toward=enemy.toVector().subtract(at.toVector()).setY(0);
+        double distance=toward.length();
+        var retreat=UhcTools.crystalReposition(player,opponent,true,0);
+        if(threat!=null&&threat.damage()>.75f){
+            if(pressureCover(actor,bout,threat.origin(),threat.anchor(),tick,receipt)!=null){
+                hold(bout,receipt);
+                return true;
+            }
+            var escape=blastRun(player,opponent,threat,false);
+            if(escape!=null)retreat=escape.heading();
+        }else if(distance>12||distance>4.6&&!player.hasLineOfSight(opponent)){
+            return startApple(actor,bout,receipt);
+        }else if(distance>1&&distance<=9){
+            // Check a plausible foot-level blast on the enemy side of the cover.
+            var blastCell=enemy.clone().subtract(toward.normalize().multiply(Math.min(1.4,distance*.3))).getBlock();
+            var origin=center(blastCell,.5);
+            float exposure=Math.max(BlastDamage.exposureDamage(player,origin,true,null),
+                BlastDamage.exposureDamage(player,center(blastCell,1),false,null));
+            if(distance>3.4&&exposure<=.75f&&!player.hasLineOfSight(opponent))return startApple(actor,bout,receipt);
+            if(pressureCover(actor,bout,origin,true,tick,receipt)!=null){
+                hold(bout,receipt);
+                return true;
+            }
+        }
+        if(retreat.lengthSquared()>.01)return stepRoute(bout,new UhcTools.Route(retreat,"blast-escape-to-eat"),receipt);
+        var opening=UhcTools.clearCrystalOpening(actor,opponent,bout.placedBlocks,true);
+        if(opening!=null)return stepRoute(bout,opening,receipt);
+        // Continue looking for an exit, but keep a combat response if boxed in.
+        return false;
     }
     private static boolean canStartApple(NativeControl.Actor actor){
         var player=actor.player();
@@ -1450,19 +2096,156 @@ final class CrystalActions {
         hold(bout,receipt);
         return true;
     }
-    private static void restockObsidian(Player player){
+    private static void restock(Player player,Material material,int destination){
         var inventory=player.getInventory();
-        var supply=inventory.getItem(1);
+        var supply=inventory.getItem(destination);
         if(supply!=null&&!supply.getType().isAir())return;
-        int slot=inventory.first(Material.OBSIDIAN);
+        int slot=inventory.first(material);
         if(slot<0||slot>35)return;
-        inventory.setItem(1,inventory.getItem(slot));
+        inventory.setItem(destination,inventory.getItem(slot));
         inventory.setItem(slot,null);
+    }
+    private static int materialStock(Player player,Material material){
+        int total=0;
+        for(var stack:player.getInventory().getStorageContents())
+            if(stack!=null&&stack.getType()==material)total+=stack.getAmount();
+        return total;
+    }
+
+    private static UhcTools.Route reclaimBlocks(NativeControl.Actor actor,Player opponent,Bout bout,int tick,
+                                                Map<String,Object> receipt){
+        var player=actor.player();
+        if(!player.isOnGround()){
+            bout.reclaimBlock=null;
+            return null;
+        }
+        var eye=player.getEyeLocation();
+        var support=player.getBoundingBox().clone().shift(0,-.12,0);
+        boolean resupplying=bout.positioning.resupplying(tick);
+        int obsidian=materialStock(player,Material.OBSIDIAN);
+        int anchors=materialStock(player,Material.RESPAWN_ANCHOR);
+        boolean needObsidian=(resupplying||amount(player,2,Material.END_CRYSTAL)>0)&&obsidian<(resupplying?128:32);
+        boolean needAnchors=(resupplying||amount(player,6,Material.GLOWSTONE)>0)&&anchors<(resupplying?64:16);
+        if(!needObsidian&&!needAnchors){bout.reclaimBlock=null;return null;}
+        bout.placedBlocks.removeIf(block->!arenaDebris(block));
+        var candidates=new ArrayList<Block>();
+        if(bout.reclaimBlock!=null)candidates.add(bout.reclaimBlock);
+        bout.placedBlocks.stream().filter(block->!block.equals(bout.reclaimBlock)
+                &&(needObsidian&&block.getType()==Material.OBSIDIAN||needAnchors&&block.getType()==Material.RESPAWN_ANCHOR)
+                &&block.getLocation().add(.5,.5,.5).distanceSquared(eye)<=25)
+            .sorted(Comparator.comparingDouble(block->block.getLocation().add(.5,.5,.5).distanceSquared(eye)
+                +(block.getType()==Material.RESPAWN_ANCHOR&&anchors<4?-6:0)))
+            .forEach(candidates::add);
+        for(var block:candidates){
+            var material=block.getType();
+            if(!bout.placedBlocks.contains(block)||support.overlaps(BoundingBox.of(block))
+                ||material!=Material.OBSIDIAN&&material!=Material.RESPAWN_ANCHOR
+                ||block.equals(bout.pendingAnchor)&&tick<=bout.pendingUntil
+                ||block.getLocation().distanceSquared(opponent.getLocation())<64
+                ||!block.getWorld().getNearbyEntities(block.getLocation().add(.5,1.5,.5),1,1.5,1,
+                    entity->entity instanceof EnderCrystal).isEmpty())continue;
+            if(block.getBlockData() instanceof RespawnAnchor anchor&&anchor.getCharges()>0
+                &&BlastDamage.exposureDamage(player,center(block,.5),true,null)>.75f){
+                var stand=block.equals(bout.reclaimBlock)?bout.anchorMiningStand:null;
+                if(stand==null||!UhcTools.crystalEscapePath(player,stand))
+                    stand=coveredAnchorMiningStand(player,opponent,block);
+                if(stand!=null&&player.getLocation().distanceSquared(stand)>.16){
+                    bout.reclaimBlock=block;
+                    bout.anchorMiningStand=stand;
+                    var heading=stand.toVector().subtract(player.getLocation().toVector());
+                    if(heading.lengthSquared()>1)heading.normalize();
+                    return new UhcTools.Route(heading,"crystal-block-cover");
+                }
+            }
+            var action=UhcTools.reclaimCrystalBlock(actor,block);
+            if(action.isEmpty())continue;
+            bout.anchorMiningStand=null;
+            if(action.endsWith("-cutting"))bout.reclaimBlock=block;
+            else{
+                bout.reclaimBlock=null;
+                if(action.endsWith("-cut")){
+                    bout.placedBlocks.remove(block);
+                    bout.opponentObsidian.remove(block);
+                    receipt.put(material==Material.OBSIDIAN?"obsidianMined":"anchorMined",coordinates(block));
+                }
+            }
+            return new UhcTools.Route(new Vector(),action);
+        }
+        bout.reclaimBlock=null;
+        bout.anchorMiningStand=null;
+        return null;
+    }
+
+    private static Location coveredAnchorMiningStand(Player player,Player opponent,Block anchor){
+        var own=player.getLocation();
+        var enemy=opponent.getLocation();
+        var away=own.toVector().subtract(anchor.getLocation().add(.5,.5,.5).toVector()).setY(0);
+        if(away.lengthSquared()<.01)return null;
+        away.normalize();
+        for(double step:new double[]{.65,1.25})for(int turn:new int[]{70,-70,105,-105,30,-30}){
+            var stand=own.clone().add(away.clone().rotateAroundY(Math.toRadians(turn)).multiply(step));
+            if(stand.distanceSquared(enemy)<Math.min(100,own.distanceSquared(enemy))
+                ||!stand.clone().subtract(0,.2,0).getBlock().getType().isSolid()
+                ||!UhcTools.crystalEscapePath(player,stand)
+                ||aimBlock(stand.clone().add(0,player.getEyeHeight(),0),range(player),anchor,false,null)==null)continue;
+            if(BlastDamage.exposureDamage(player,center(anchor,.5),true,null,stand)<=.75f)return stand;
+        }
+        return null;
+    }
+
+    private static UhcTools.Route takeMinedDrop(NativeControl.Actor actor,Player opponent,Bout bout,int tick,
+                                                Map<String,Object> receipt){
+        if(bout.minedDrops.isEmpty())return null;
+        var player=actor.player();
+        bout.minedDrops.entrySet().removeIf(entry->tick>entry.getValue()||!entry.getKey().isValid()||entry.getKey().isDead());
+        if(!player.isOnGround()||nearbyEnemyPearl(actor,opponent))return null;
+        var own=player.getLocation();
+        var enemy=opponent.getLocation();
+        var inventory=player.getInventory().getStorageContents();
+        Location best=null;
+        double bestCost=25;
+        for(var item:bout.minedDrops.keySet()){
+            var stack=item.getItemStack();
+            if(Arrays.stream(inventory).noneMatch(slot->slot==null||slot.getType().isAir()
+                ||slot.isSimilar(stack)&&slot.getAmount()<slot.getMaxStackSize()))continue;
+            var next=item.getLocation();
+            if(next.getWorld()!=own.getWorld()||Math.abs(next.getY()-own.getY())>1)continue;
+            next.setY(own.getY());
+            double distance=own.distanceSquared(next);
+            double score=distance+(stack.getType()==Material.GLOWSTONE||stack.getType()==Material.GLOWSTONE_DUST?1.5:0);
+            if(score>=bestCost||next.distanceSquared(enemy)<Math.min(25,own.distanceSquared(enemy))
+                ||!UhcTools.crystalEscapePath(player,next))continue;
+            if(distance>.36||item.getPickupDelay()<=10){best=next;bestCost=score;}
+        }
+        if(best==null)return null;
+        receipt.put("minedDropTarget",List.of(best.getX(),best.getY(),best.getZ()));
+        var heading=best.toVector().subtract(own.toVector());
+        if(heading.lengthSquared()>1)heading.normalize();
+        return new UhcTools.Route(heading,"crystal-block-collect");
     }
     private static void waitReceipt(Bout bout,Map<String,Object> receipt){
         var route=bout.waitRoute;
         receipt.put("blastWait",route.action());
+        if(route.action().startsWith("crystal-melee-"))receipt.put("closeMeleeRoute",true);
         receipt.put("anchorHeading",List.of(route.heading().getX(),route.heading().getZ()));
+    }
+    private static void holdAfterBlast(NativeControl.Actor actor,Player opponent,Bout bout,Map<String,Object> receipt){
+        hold(bout,receipt);
+        if(bout.lastStride==null||bout.decidedTick-bout.lastStrideTick>4
+            ||!receipt.containsKey("crystalStruck")&&!receipt.containsKey("anchorDetonated"))return;
+        var player=actor.player();
+        if(!player.isOnGround()||player.getWorld()!=opponent.getWorld())return;
+        var own=player.getLocation();
+        var enemy=opponent.getLocation();
+        var heading=bout.lastStride.heading().clone().setY(0);
+        var next=own.clone().add(heading.clone().multiply(.68));
+        if(next.distanceSquared(enemy)<Math.min(16,own.distanceSquared(enemy))
+            ||next.getBlockY()>enemy.getBlockY()
+            ||!next.clone().subtract(0,.2,0).getBlock().getType().isSolid()
+            ||!UhcTools.crystalEscapePath(player,next))return;
+        bout.blastStride=List.of(heading.getX(),heading.getZ());
+        receipt.put("blastStride",true);
+        receipt.put("anchorHeading",bout.blastStride);
     }
     private static void hold(Bout bout,Map<String,Object> receipt){bout.hold=true;receipt.put("holdPosition",true);}
 }

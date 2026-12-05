@@ -27,6 +27,11 @@ def verify_source():
     for path, digest in manifest["files"].items():
         expect(f"policy/{path}", digest, read)
     print(f"Verified native policy bootstrap and {len(manifest['files'])} source files")
+    provenance = json.loads((ROOT / "docs/source-provenance.json").read_bytes())
+    sources = provenance["mainServerUpdate"]["included"]
+    for path, digest in sources.items():
+        expect(path, digest, lambda name: (ROOT / name).read_bytes())
+    print(f"Verified {len(sources)} files from the main server snapshot")
 
 
 def verify_zip(path):

@@ -38,7 +38,7 @@ final class UhcTools {
     private static final class Bout {
         final String match;
         int tick=-1;
-        String action="";
+        String action="",miningAction="";
         Block lava,water,mining,enemyLava;
         final Map<Integer,RescueWater> rescueWater=new LinkedHashMap<>();
         BucketUse bucketUse;
@@ -46,6 +46,9 @@ final class UhcTools {
         int lavaAt,miningTick=-1000,miningStarted,wallHopUntil=-1,lastSyncJump=-100;
         int miningToolSlot=-1,miningHotbarSlot,miningReturnSlot;
         int miningHeldSlot;
+        int miningReleased=-1000;
+        Vector enemyMotion=new Vector();
+        boolean miningThreat;
         BlockState miningBlockState;
         ItemStack miningItem;
         Block refusedBlock;
@@ -59,7 +62,7 @@ final class UhcTools {
         Vector wallProgressOrigin;
         int wallStillSince,lastWallCheck=-100;
         Route fatherRoute;
-        int applesBefore;
+        int applesBefore,appleReturnSlot;
         float miningProgress;
         boolean lavaRecovery;
         boolean waitingForWater;
@@ -345,6 +348,20 @@ final class UhcTools {
     private static String mine(NativeControl.Actor actor,Bout state,Block block,Hit hit,int slot,String action){
         int tick=Bukkit.getCurrentTick();
         if(actor.handle.handActionLocked())return "";
+        boolean continuing=block.equals(state.mining)&&action.equals(state.miningAction);
+        if(actor.name.equals("WaveDogFather")&&!crystalMiningAllowed(actor,Bukkit.getPlayerExact(actor.opponent),block,action,continuing)){
+            if(block.equals(state.mining))stopMining(actor);
+            return "";
+        }
+        if(actor.name.equals("WaveDogSon")){
+            var enemy=Bukkit.getPlayerExact(actor.opponent);
+            if(!safeToMine(actor.player(),enemy,block,state)){
+                stopMining(actor);return "";
+            }
+            var p=actor.player();
+            if(state.mining==null&&slot!=p.getInventory().getHeldItemSlot()&&tick-state.miningReleased<20
+                &&NativeControl.reach(enemy,p)<=4.5&&p.getCooledAttackStrength(.5f)<.9f)return "";
+        }
         if(tick==state.miningTick)return block.equals(state.mining)?action+"-cutting":"";
         var p=actor.player();
         var inv=p.getInventory();
@@ -355,8 +372,10 @@ final class UhcTools {
             if(state.miningToolSlot>=0&&slot==state.miningHotbarSlot)slot=state.miningToolSlot;
             stopMining(actor);
             state.mining=block;state.miningBlockState=blockState;state.miningProgress=0;state.miningStarted=tick;
+            state.miningReturnSlot=inv.getHeldItemSlot();
         }
         state.miningTick=tick;
+        state.miningAction=action;
         int held=inv.getHeldItemSlot();
         if(slot>8){
             int hotbar=actor.name.equals("WaveDogFather")?3:4;
@@ -375,7 +394,13 @@ final class UhcTools {
             level.destroyBlockProgress(actor.handle.getId(),at,0);
             return action+"-cutting";
         }
-        state.miningProgress+=blockState.getDestroyProgress(actor.handle,level,at);
+        float progress=blockState.getDestroyProgress(actor.handle,level,at);
+        if(actor.name.equals("WaveDogFather")&&(progress<=0||tick-state.miningStarted>72)){
+            state.refusedBlock=block;state.refusedUntil=tick+60;
+            stopMining(actor);
+            return action+"-blocked";
+        }
+        state.miningProgress+=progress;
         if(state.miningProgress<1){
             level.destroyBlockProgress(actor.handle.getId(),at,Math.min(9,(int)(state.miningProgress*10)));
             return action+"-cutting";
@@ -393,12 +418,88 @@ final class UhcTools {
         if(state==null||state.mining==null)return;
         actor.handle.level().destroyBlockProgress(actor.handle.getId(),pos(state.mining),-1);
         state.mining=null;state.miningItem=null;state.miningBlockState=null;
-        if(state.miningToolSlot<0)return;
+        state.miningAction="";
+        if(state.miningToolSlot<0&&!actor.name.equals("WaveDogSon")&&!actor.name.equals("WaveDogFather"))return;
         var inv=actor.player().getInventory();int storage=state.miningToolSlot,hotbar=state.miningHotbarSlot;
-        var tool=inv.getItem(hotbar);inv.setItem(hotbar,inv.getItem(storage));inv.setItem(storage,tool);
-        if(inv.getHeldItemSlot()==hotbar)inv.setHeldItemSlot(state.miningReturnSlot);
+        if(storage>=0){
+            var tool=inv.getItem(hotbar);inv.setItem(hotbar,inv.getItem(storage));inv.setItem(storage,tool);
+        }
+        if(inv.getHeldItemSlot()!=(storage>=0?hotbar:state.miningHeldSlot)){
+            state.miningToolSlot=-1;actor.handle.detectEquipmentUpdates();return;
+        }
         state.miningToolSlot=-1;
+        if(inv.getHeldItemSlot()!=state.miningReturnSlot){
+            inv.setHeldItemSlot(state.miningReturnSlot);
+            if(actor.name.equals("WaveDogSon")||actor.name.equals("WaveDogFather")){
+                actor.handle.resetAttackStrengthTicker();actor.lastSwitchTick=Bukkit.getCurrentTick();
+                state.miningReleased=Bukkit.getCurrentTick();
+            }
+        }
         actor.handle.detectEquipmentUpdates();
+    }
+
+    private static boolean crystalMiningAllowed(NativeControl.Actor actor,Player opponent,Block block,String action,boolean continuing){
+        if(block.getType()==Material.COBWEB)return true;
+        var player=actor.player();
+        if(opponent==null||opponent.getWorld()!=player.getWorld())return false;
+        if(block.getType()==Material.RESPAWN_ANCHOR&&!CrystalActions.anchorMayBeMined(player,opponent,block))return false;
+        if(action.equals("blast-rear")&&CrystalActions.coveredRearExit(actor,opponent,block))return true;
+        if(block.getType()==Material.OBSIDIAN||block.getType()==Material.RESPAWN_ANCHOR)
+            return CrystalActions.obsidianMiningWindow(actor,opponent,continuing);
+        return player.getLocation().distanceSquared(opponent.getLocation())>=25;
+    }
+
+    static void interruptCrystalMining(NativeControl.Actor actor,Player opponent){
+        var state=BOUTS.get(actor);
+        if(state!=null&&state.mining!=null&&!crystalMiningAllowed(actor,opponent,state.mining,state.miningAction,true))
+            stopMining(actor);
+    }
+
+    private static boolean safeToMine(Player self,Player enemy,Block opening,Bout state){
+        if(enemy==null||enemy.isDead()||enemy.getWorld()!=self.getWorld())return false;
+        var reach=enemy.getAttribute(Attribute.ENTITY_INTERACTION_RANGE);
+        return safeMiningWindow(enemy.getEyeLocation(),self.getBoundingBox(),opening,state.enemyMotion,
+            reach==null?3:reach.getValue(),state.miningThreat);
+    }
+
+    static boolean safeMiningWindow(Location enemyEye,BoundingBox box,Block opening,Vector enemyMotion,double reach,boolean threat){
+        if(threat)return false;
+        double allowed=reach+.16;
+        var motion=enemyMotion.clone();
+        if(motion.lengthSquared()>.55*.55)motion.normalize().multiply(.55);
+        for(int ticks:new int[]{0,2,4}){
+            var eye=enemyEye.clone().add(motion.clone().multiply(ticks));
+            var nearest=new Vector(Math.clamp(eye.getX(),box.getMinX()+.001,box.getMaxX()-.001),
+                Math.clamp(eye.getY(),box.getMinY()+.001,box.getMaxY()-.001),
+                Math.clamp(eye.getZ(),box.getMinZ()+.001,box.getMaxZ()-.001));
+            for(double y:new double[]{nearest.getY(),box.getCenterY(),box.getMaxY()-.08}){
+                var ray=nearest.clone().setY(y).subtract(eye.toVector());var length=ray.length();
+                if(length>allowed)continue;
+                if(length<1e-6)return false;
+                var obstruction=eye.getWorld().rayTraceBlocks(eye,ray,length,FluidCollisionMode.NEVER,true);
+                // Evaluate the same line with the proposed opening gone.
+                if(obstruction==null||opening.equals(obstruction.getHitBlock()))return false;
+            }
+        }
+        return true;
+    }
+
+    static Route pressureSpacing(NativeControl.Actor actor,Player target,int tick){
+        var p=actor.player();
+        if(!p.isOnGround()||!target.isOnGround()||touchingWeb(p)!=null||!p.hasLineOfSight(target))return null;
+        double distance=NativeControl.reach(p,target);
+        if(distance<2.5||distance>4.35)return null;
+        float charge=p.getCooledAttackStrength(.5f);
+        boolean rearming=tick-bout(actor).miningReleased<20&&charge<=.9f;
+        if(!rearming&&touchingWeb(target)==null)return null;
+        var toward=target.getLocation().toVector().subtract(p.getLocation().toVector()).setY(0);
+        if(toward.lengthSquared()<.01)return null;
+        toward.normalize();
+        var queued=actor.handle.queuedMotion;
+        var motion=queued==null?p.getVelocity():new Vector(queued.x,0,queued.z);
+        double hold=rearming?3.20:charge>.9f?2.98:3.08;
+        double step=Math.clamp((distance-hold-motion.dot(toward))/.098,-1,1);
+        return new Route(toward.multiply(step),rearming?"mining-recovery-spacing":"web-spacing");
     }
 
     private static String mineWall(NativeControl.Actor actor,Player opponent,JsonObject order,Bout state,int tick){
@@ -492,6 +593,94 @@ final class UhcTools {
         return null;
     }
 
+    static Route clearBlastExit(NativeControl.Actor actor,Player opponent,Vec3 blast,boolean anchor,float exposure){
+        var player=actor.player();
+        if(!player.isOnGround()||opponent.hasLineOfSight(player)&&NativeControl.reach(opponent,player)<=3.1)
+            return null;
+        int tool=player.getInventory().first(Material.NETHERITE_PICKAXE);
+        if(tool<0)return null;
+        var state=bout(actor);
+        var origin=player.getLocation();
+        var away=origin.toVector().subtract(new Vector(blast.x,origin.getY(),blast.z));
+        if(away.lengthSquared()>.01){
+            var axis=away.normalize();
+            for(int turn:new int[]{0,35,-35,65,-65}){
+                var direction=axis.clone().rotateAroundY(Math.toRadians(turn));
+                var exit=origin.clone().add(direction.clone().multiply(1.8));
+                if(!CrystalActions.combatCell(exit)||!exit.clone().subtract(0,.2,0).getBlock().getType().isSolid()
+                    ||BlastDamage.exposureDamage(player,blast,anchor,null,exit)>=exposure-.35f)continue;
+                for(double height:new double[]{.45,1.35}){
+                    var hit=origin.getWorld().rayTraceBlocks(origin.clone().add(0,height,0),direction,1.8,
+                        FluidCollisionMode.NEVER,true);
+                    if(hit==null||hit.getHitBlock()==null)continue;
+                    var block=hit.getHitBlock();
+                    if(!interior(block)||!CrystalActions.trackedDebris(actor,block)
+                        ||block.equals(state.refusedBlock)&&Bukkit.getCurrentTick()<state.refusedUntil)continue;
+                    var option=aimedMine(actor,state,block,tool,"blast-exit");
+                    if(!option.isEmpty())return new Route(new Vector(),option);
+                }
+            }
+        }
+        return null;
+    }
+
+    static Route continueOpening(NativeControl.Actor actor,Player opponent){
+        var state=bout(actor);
+        if(state.mining==null||!state.miningAction.equals("blast-opening"))return null;
+        var player=actor.player();
+        if(opponent.hasLineOfSight(player)&&NativeControl.reach(opponent,player)<=3.2)return null;
+        if(!CrystalActions.arenaDebris(state.mining))return null;
+        int tool=player.getInventory().first(Material.NETHERITE_PICKAXE);
+        if(tool<0)return null;
+        String action=aimedMine(actor,state,state.mining,tool,state.miningAction);
+        return action.isEmpty()?null:new Route(new Vector(),action);
+    }
+
+    static Route clearRear(NativeControl.Actor actor,Player opponent){
+        var player=actor.player();
+        if(!player.isOnGround()||opponent.hasLineOfSight(player)&&NativeControl.reach(opponent,player)<=3.2)return null;
+        int tool=player.getInventory().first(Material.NETHERITE_PICKAXE);
+        if(tool<0)return null;
+        var state=bout(actor);
+        var own=player.getLocation();
+        var enemy=opponent.getLocation();
+        var away=own.toVector().subtract(enemy.toVector()).setY(0);
+        if(away.lengthSquared()<.01)return null;
+        away.normalize();
+        for(int turn:new int[]{0,25,-25,50,-50,72,-72,85,-85}){
+            var heading=away.clone().rotateAroundY(Math.toRadians(turn));
+            var beyond=own.clone().add(heading.clone().multiply(2.15));
+            if(!CrystalActions.arenaColumn(beyond)||!beyond.clone().subtract(0,.2,0).getBlock().getType().isSolid()
+                ||!beyond.getBlock().isPassable()||!beyond.clone().add(0,1,0).getBlock().isPassable())continue;
+            for(double height:new double[]{.45,1.35}){
+                var hit=own.getWorld().rayTraceBlocks(own.clone().add(0,height,0),heading,2.05,FluidCollisionMode.NEVER,true);
+                if(hit==null||hit.getHitBlock()==null)continue;
+                var block=hit.getHitBlock();
+                if(!interior(block)||!CrystalActions.trackedDebris(actor,block)
+                    ||block.equals(state.refusedBlock)&&Bukkit.getCurrentTick()<state.refusedUntil)continue;
+                String action=aimedMine(actor,state,block,tool,"blast-rear");
+                if(!action.isEmpty())return new Route(new Vector(),action);
+            }
+        }
+        return null;
+    }
+
+    static Route continueRearCut(NativeControl.Actor actor,Player opponent){
+        var player=actor.player();
+        var state=bout(actor);
+        if(state.mining==null||!state.miningAction.equals("blast-rear"))return null;
+        if(!player.isOnGround()||!CrystalActions.arenaDebris(state.mining)
+            ||!crystalMiningAllowed(actor,opponent,state.mining,state.miningAction,true)){
+            stopMining(actor);
+            return null;
+        }
+        int tool=player.getInventory().first(Material.NETHERITE_PICKAXE);
+        if(tool<0){stopMining(actor);return null;}
+        String action=aimedMine(actor,state,state.mining,tool,state.miningAction);
+        if(action.isEmpty()){stopMining(actor);return null;}
+        return new Route(new Vector(),action);
+    }
+
     static Route mineShelterFoot(NativeControl.Actor actor,Block block,Set<Block> placed){
         var player=actor.player();
         var state=bout(actor);
@@ -501,6 +690,14 @@ final class UhcTools {
         if(pickaxe<0)return null;
         var action=aimedMine(actor,state,block,pickaxe,"shelter-foot");
         return action.isEmpty()?null:new Route(new Vector(),action);
+    }
+
+    static String reclaimCrystalBlock(NativeControl.Actor actor,Block block){
+        var state=bout(actor);
+        if(!CrystalActions.trackedDebris(actor,block)
+            ||block.equals(state.refusedBlock)&&Bukkit.getCurrentTick()<state.refusedUntil)return "";
+        int tool=actor.player().getInventory().first(Material.NETHERITE_PICKAXE);
+        return tool<0?"":aimedMine(actor,state,block,tool,"crystal-block-reclaim");
     }
 
     private static String aimedMine(NativeControl.Actor actor,Bout state,Block block,int slot,String action){
@@ -639,6 +836,91 @@ final class UhcTools {
     }
 
     private record WallStep(int x,int z,int cost,int estimate,WallStep previous){}
+    private record WallGoal(WallStep step,Location at,double value){}
+    record CrystalWallPlan(List<Location> path,double score,double gap,int comparable,int evaluated){}
+    static CrystalWallPlan crystalWallPath(Player player,Player opponent,boolean retreat,Location loopOrigin,
+                                         java.util.function.Predicate<Location> usable,
+                                         java.util.function.ToDoubleFunction<Location> attackValue){
+        var from=player.getLocation();
+        var start=from.toVector();
+        var enemy=opponent.getLocation().toVector().setY(start.getY());
+        double initialGap=start.distance(enemy);
+        boolean bounded=CrystalActions.arenaColumn(from);
+        int sx=start.getBlockX(),sz=start.getBlockZ();
+        var open=new PriorityQueue<WallStep>(Comparator.comparingInt(node->node.cost()+node.estimate()));
+        var costs=new HashMap<Long,Integer>();
+        var seed=new WallStep(sx,sz,0,0,null);
+        for(int dx=-1;dx<=1;dx++)for(int dz=-1;dz<=1;dz++){
+            int x=sx+dx,z=sz+dz;
+            var center=new Vector(x+.5,start.getY(),z+.5);
+            if(center.distanceSquared(start)<.16||center.distance(enemy)<Math.min(initialGap-.15,3.65))continue;
+            var stand=center.toLocation(from.getWorld());
+            if(!CrystalActions.combatCell(stand)||!stand.clone().subtract(0,.2,0).getBlock().getType().isSolid()
+                ||!usable.test(stand)||!walkSegment(player,start,center,bounded))continue;
+            int cost=(int)Math.ceil(10*start.distance(center));
+            costs.put(((long)x<<32)|(z&0xffffffffL),cost);
+            open.add(new WallStep(x,z,cost,wallCost(center.distance(enemy),retreat),seed));
+        }
+        var goals=new ArrayList<WallGoal>();
+        for(int visited=0;visited<240&&!open.isEmpty();visited++){
+            var node=open.remove();
+            long key=((long)node.x()<<32)|(node.z()&0xffffffffL);
+            if(node.cost()!=costs.get(key))continue;
+            var point=new Vector(node.x()+.5,start.getY(),node.z()+.5);
+            double gap=point.distance(enemy);
+            boolean normalGoal=retreat?gap>=initialGap+.4:gap<=initialGap-.6&&gap>=3.65;
+            double escape=loopOrigin==null?0:point.distance(loopOrigin.toVector());
+            if(normalGoal||escape>=1.5&&gap>=Math.min(initialGap-.2,3.65)){
+                var at=point.toLocation(from.getWorld());
+                double room=bounded?Math.min(5,wallDistance(at)):3;
+                var eye=opponent.getEyeLocation();
+                var to=point.clone().add(new Vector(0,1.45,0)).subtract(eye.toVector());
+                boolean covered=from.getWorld().rayTraceBlocks(eye,to,to.length(),FluidCollisionMode.NEVER,true)!=null;
+                double score=retreat?1.75*Math.min(gap,13)+(covered?2.2:0):
+                    -1.6*Math.abs(gap-5)+(covered&&gap>8?.9:!covered&&gap<=8?1.3:0);
+                double avoidLoop=loopOrigin==null?0:2.8*Math.min(5,escape)-(escape<1.5?5:0);
+                goals.add(new WallGoal(node,at,score+.42*room-node.cost()*.035+avoidLoop));
+            }
+            if(node.cost()>=(retreat?155:240))continue;
+            for(int dx=-1;dx<=1;dx++)for(int dz=-1;dz<=1;dz++){
+                if(dx==0&&dz==0)continue;
+                int x=node.x()+dx,z=node.z()+dz;
+                int cost=node.cost()+(dx==0||dz==0?10:14);
+                long nextKey=((long)x<<32)|(z&0xffffffffL);
+                if(costs.getOrDefault(nextKey,Integer.MAX_VALUE)<=cost)continue;
+                var next=new Vector(x+.5,start.getY(),z+.5);
+                double nextGap=next.distance(enemy);
+                if(nextGap<Math.min(initialGap-.15,3.65))continue;
+                var stand=next.toLocation(from.getWorld());
+                if(!CrystalActions.combatCell(stand)||!stand.clone().subtract(0,.2,0).getBlock().getType().isSolid()
+                    ||!usable.test(stand)||!walkSegment(player,point,next,bounded))continue;
+                costs.put(nextKey,cost);
+                open.add(new WallStep(x,z,cost,wallCost(nextGap,retreat),node));
+            }
+        }
+        if(goals.isEmpty())return new CrystalWallPlan(List.of(),0,initialGap,0,0);
+        int evaluated=goals.size();
+        goals.sort(Comparator.comparingDouble(WallGoal::value).reversed());
+        if(!retreat){
+            var finalists=new ArrayList<WallGoal>();
+            for(var goal:goals.subList(0,Math.min(5,goals.size())))
+                finalists.add(new WallGoal(goal.step(),goal.at(),goal.value()+attackValue.applyAsDouble(goal.at())));
+            goals=finalists;
+        }
+        double best=goals.stream().mapToDouble(WallGoal::value).max().orElseThrow();
+        goals.removeIf(goal->goal.value()<best-.24);
+        var selected=goals.get(java.util.concurrent.ThreadLocalRandom.current().nextInt(goals.size()));
+        var path=new ArrayDeque<Location>();
+        for(var node=selected.step();node.previous()!=null;node=node.previous())
+            path.addFirst(new Location(from.getWorld(),node.x()+.5,start.getY(),node.z()+.5));
+        return new CrystalWallPlan(List.copyOf(path),selected.value(),selected.at().toVector().distance(enemy),
+            goals.size(),evaluated);
+    }
+
+    private static int wallCost(double gap,boolean retreat){
+        return (int)(8*Math.max(0,retreat?12.5-gap:gap-5));
+    }
+
     private static boolean wallSegment(Player player,Vector from,Vector to){
         return walkSegment(player,from,to,true);
     }
@@ -822,8 +1104,9 @@ final class UhcTools {
         if(!source(state.lava,Material.LAVA)){state.lava=null;state.lavaRecovery=false;return "lava-source-lost";}
         var p=actor.player();var feet=opponent.getLocation().getBlock();
         boolean water=preparingWater(opponent)||state.water!=null&&state.water.getType()==Material.WATER;
+        boolean caught=opponent.getFireTicks()>0;
         boolean takeBack=water||adjacentWater(state.lava)||!state.lava.equals(feet)&&!state.lava.equals(feet.getRelative(BlockFace.UP))
-            ||tick-state.lavaAt>=14||p.isInLava();
+            ||caught&&tick>state.lavaAt||tick-state.lavaAt>=14||p.isInLava();
         state.lavaRecovery=takeBack;
         if(!takeBack||!scoop(actor,6,Material.LAVA,state.lava))return "";
         state.waitingForWater=water;state.lava=null;state.lavaRecovery=false;return "lava-recovered";
@@ -837,13 +1120,30 @@ final class UhcTools {
             if(recover&&!fire&&web==null&&scoop(actor,entry.getKey(),Material.WATER,water.source())){
                 it.remove();return "douse-water-recovered";
             }
-            if(web!=null&&water.source().equals(web.getRelative(BlockFace.UP))&&tick-water.placedAt()<=8)return "water-clearing-web";
+            if(web!=null&&water.source().getLocation().distanceSquared(web.getLocation())<=2
+                &&tick-water.placedAt()<=8)return "water-clearing-web";
         }
         if((!fire&&web==null)||p.isInWater())return "";
         int slot=has(p,5,Material.WATER_BUCKET)?5:11;
         if(!has(p,slot,Material.WATER_BUCKET))return "";
         Block feet=p.getLocation().getBlock();
         var candidates=new ArrayList<Block>();
+        var opponent=Bukkit.getPlayerExact(actor.opponent);
+        if(web!=null&&!fire&&opponent!=null&&opponent.getWorld()==p.getWorld()){
+            // Prefer a source on the far side if it can flow horizontally into
+            // this web. The source needs a floor or the water can fall away.
+            var away=p.getLocation().toVector().subtract(opponent.getLocation().toVector()).setY(0);
+            var eye=opponent.getEyeLocation();
+            for(BlockFace side:List.of(BlockFace.NORTH,BlockFace.SOUTH,BlockFace.EAST,BlockFace.WEST)){
+                if(side.getDirection().dot(away)<=.05)continue;
+                var source=web.getRelative(side);
+                if(!interior(source)||!source.isEmpty()||!source.getRelative(BlockFace.DOWN).getType().isSolid()
+                    ||adjacentLava(source))continue;
+                var ray=center(source).subtract(eye.toVector());
+                if(ray.length()>range(opponent)
+                    ||p.getWorld().rayTraceBlocks(eye,ray,ray.length(),FluidCollisionMode.NEVER,true)!=null)candidates.add(source);
+            }
+        }
         candidates.add(web==null?feet:web.getRelative(BlockFace.UP));
         if(fire){
             candidates.add(feet.getRelative(BlockFace.UP));
@@ -919,36 +1219,72 @@ final class UhcTools {
 
     static boolean eatingApple(Player p){
         return p.hasActiveItem()&&p.getActiveItem().getType()==Material.GOLDEN_APPLE
-            &&p.getInventory().getItemInOffHand().getType()==Material.GOLDEN_APPLE;
+            &&p.getInventory().getItemInMainHand().getType()==Material.GOLDEN_APPLE;
     }
-    private static String startApple(NativeControl.Actor actor,Player opponent,Bout state){
+    private static boolean wantsApple(Player p){
+        double health=p.getHealth();
+        return health<=13&&has(p,3,Material.GOLDEN_APPLE)
+            &&(health<=8||p.getAbsorptionAmount()<=1&&!p.hasPotionEffect(org.bukkit.potion.PotionEffectType.REGENERATION));
+    }
+    private static String startApple(NativeControl.Actor actor,Bout state){
         var p=actor.player();var inv=p.getInventory();
-        if(p.getHealth()>10||p.getAbsorptionAmount()>0||!has(p,3,Material.GOLDEN_APPLE))return "";
-        if(NativeControl.reach(opponent,p)<(p.getHealth()<=5?2.5:3.2))return "apple-retreat";
         stopMining(actor);
         var apples=inv.getItem(3);state.applesBefore=apples.getAmount();
-        inv.setItem(3,inv.getItemInOffHand());inv.setItemInOffHand(apples);
+        state.appleReturnSlot=inv.getHeldItemSlot();
         actor.handle.stopUsingItem();
-        actor.handle.gameMode.useItem(actor.handle,actor.handle.level(),actor.handle.getOffhandItem(),InteractionHand.OFF_HAND);
+        inv.setHeldItemSlot(3);
+        actor.handle.gameMode.useItem(actor.handle,actor.handle.level(),actor.handle.getMainHandItem(),InteractionHand.MAIN_HAND);
         if(eatingApple(p))return "eat-apple";
         restoreApple(actor,state);return "";
+    }
+    private static String appleRecovery(NativeControl.Actor actor,Player opponent,JsonObject order,Bout state,boolean projectile,int tick){
+        var p=actor.player();
+        var away=p.getLocation().toVector().subtract(opponent.getLocation().toVector()).setY(0);
+        double closing=state.enemyMotion.dot(away)/Math.max(.001,away.length());
+        boolean clear=opponent.hasLineOfSight(p);
+        double projectedReach=NativeControl.reach(opponent,p)-Math.max(0,closing)*8;
+        boolean ranged=NativeControl.flag(order,"rangedAim")||aimedLine(opponent,p,true)!=null;
+        if(!projectile&&(!clear&&projectedReach>=2.7||clear&&!ranged&&projectedReach>=7))
+            return startApple(actor,state);
+        if(projectile){
+            String defense=defend(actor,opponent,order);
+            if(defense.equals("arrow-cover"))return defense;
+        }
+        if(clear){
+            var line=aimedLine(opponent,p,false);
+            int slot=has(p,9,Material.COBBLESTONE)?9:10;
+            if(line!=null&&has(p,slot,Material.COBBLESTONE)
+                &&placeCover(actor,slot,cover(actor,opponent,List.of(line),true,p.getInventory().getItem(slot).getAmount())))return "apple-cover";
+        }
+        state.appleEscape=findAppleEscape(p,opponent,away);
+        if(state.appleEscape!=null)return "apple-retreat";
+        String opening=clearWall(actor,state,tick,away,null,true);
+        if(!opening.isEmpty())return opening;
+        return projectile?"arrow-fallback":"apple-corner-fight";
     }
     static void end(NativeControl.Actor actor){
         stopMining(actor);
         var state=BOUTS.remove(actor);if(state!=null&&state.applesBefore>0)restoreApple(actor,state);
     }
     private static boolean restoreApple(NativeControl.Actor actor,Bout state){
-        var inv=actor.player().getInventory();var left=inv.getItemInOffHand();
-        int remaining=left.getType()==Material.GOLDEN_APPLE?left.getAmount():0;
+        var inv=actor.player().getInventory();
+        int remaining=has(actor.player(),3,Material.GOLDEN_APPLE)?inv.getItem(3).getAmount():0;
         boolean eaten=remaining<state.applesBefore;
-        actor.handle.stopUsingItem();inv.setItemInOffHand(inv.getItem(3));inv.setItem(3,left);state.applesBefore=0;
+        if(inv.getHeldItemSlot()==3)inv.setHeldItemSlot(state.appleReturnSlot);
+        state.applesBefore=0;
         return eaten;
     }
 
-    static String decide(NativeControl.Actor actor,Player opponent,JsonObject order,boolean retreating,int tick){
+    static String decide(NativeControl.Actor actor,Player opponent,JsonObject order,boolean retreating,
+                         boolean attackOrdered,Vector opponentMotion,int tick){
         var p=actor.player();var feet=opponent.getLocation().getBlock();
         if(p.getGameMode()!=GameMode.SURVIVAL||!interior(feet)||!interior(p.getLocation().getBlock()))return "";
         var state=bout(actor);
+        state.enemyMotion=opponentMotion;
+        state.miningThreat=NativeControl.flag(order,"critical")||NativeControl.flag(order,"rangedAim")||NativeControl.flag(order,"arrowIncoming");
+        if(state.mining!=null&&(attackOrdered||!safeToMine(p,opponent,state.mining,state))){
+            stopMining(actor);state.action="";
+        }
         if(state.tick==tick)return state.action;
         state.tick=tick;
         state.action="";
@@ -957,6 +1293,7 @@ final class UhcTools {
         boolean projectile=NativeControl.flag(order,"arrowIncoming")||!order.getAsJsonArray("arrow").isEmpty();
         boolean danger=p.isInLava()||web!=null||NativeControl.flag(order,"critical")||projectile;
         boolean burning=p.getFireTicks()>0;
+        boolean needsApple=wantsApple(p);
         boolean cleanup=!danger&&!burning&&!NativeControl.flag(order,"meleeBusy")&&!NativeControl.flag(order,"rangedAim");
         if(!cleanup)state.lavaRecovery=false;
         if(state.applesBefore>0){
@@ -971,7 +1308,52 @@ final class UhcTools {
             if(state.action.isEmpty())state.action=waterEscape(actor,state,web,tick,false);
             if(!state.action.isEmpty())return state.action;
         }
+        if(needsApple){
+            if(web!=null||p.isInLava()){
+                state.action=waterEscape(actor,state,web,tick,false);
+                if(state.action.isEmpty()&&p.isInLava())state.action=takeEnemyLava(actor,state);
+                if(state.action.isEmpty()&&web!=null)state.action=mineWeb(actor,state,web,"web");
+                if(!state.action.isEmpty())return state.action;
+            }
+            if(web==null&&!p.isInLava()&&p.getFireTicks()<=0){
+                state.action=appleRecovery(actor,opponent,order,state,projectile,tick);
+                if(!state.action.isEmpty())return state.action;
+            }
+        }
         if(projectile){state.action=defend(actor,opponent,order);return state.action;}
+        if(attackOrdered&&web==null&&!burning&&!p.isInLava())return "";
+        if(web!=null&&!burning){
+            boolean canTrade=attackOrdered&&NativeControl.reach(p,opponent)<=3
+                &&NativeControl.sonMeleeLook(p.getEyeLocation(),opponent.getBoundingBox(),3)!=null;
+            if(canTrade){stopMining(actor);return "";}
+            double reach=NativeControl.reach(opponent,p);
+            var axis=p.getLocation().toVector().subtract(opponent.getLocation().toVector()).setY(0);
+            double closing=state.enemyMotion.dot(axis)/Math.max(.001,axis.length());
+            boolean incoming=opponent.hasLineOfSight(p)&&reach-Math.max(0,closing)*3<=3.12
+                &&(NativeControl.flag(order,"critical")||opponent.getCooledAttackStrength(.5f)>.52f);
+            if(incoming){
+                stopMining(actor);
+                int blockSlot=has(p,9,Material.COBBLESTONE)?9:10;
+                var melee=aimedLine(opponent,p,false);
+                if(melee!=null&&has(p,blockSlot,Material.COBBLESTONE)
+                    &&placeCover(actor,blockSlot,cover(actor,opponent,List.of(melee),true,p.getInventory().getItem(blockSlot).getAmount())))
+                    return state.action="web-cover";
+                if(!opponent.getInventory().getItemInMainHand().getType().name().endsWith("_AXE")
+                    &&!p.hasCooldown(Material.SHIELD)&&has(p,40,Material.SHIELD)){
+                    double nextFull=(1-opponent.getCooledAttackStrength(.5f))*20
+                        /Math.max(1,opponent.getAttribute(Attribute.ATTACK_SPEED).getValue());
+                    if(p.isBlocking()||p.hasActiveItem()&&p.getActiveItem().getType()==Material.SHIELD||nextFull>=5)
+                        return state.action="web-shield";
+                }
+                state.action=waterEscape(actor,state,web,tick,false);
+                return state.action.isEmpty()?(state.action="web-withdraw"):state.action;
+            }
+        }
+        if(!danger&&!burning&&state.lava!=null
+            &&(preparingWater(opponent)||adjacentWater(state.lava)||opponent.getFireTicks()>0)){
+            state.action=recoverLava(actor,opponent,state,tick);
+            if(!state.action.isEmpty())return state.action;
+        }
         state.action=waterEscape(actor,state,web,tick,false);
         if(state.action.isEmpty()&&p.isInLava())state.action=takeEnemyLava(actor,state);
         if(state.action.isEmpty())state.action=mineWeb(actor,state,web,"web");
@@ -994,18 +1376,6 @@ final class UhcTools {
             }
         }
         if(state.action.isEmpty())state.action=defend(actor,opponent,order);
-        if(state.action.isEmpty()&&!danger){
-            state.action=startApple(actor,opponent,state);
-            if(state.action.equals("apple-retreat")){
-                var away=p.getLocation().toVector().subtract(opponent.getLocation().toVector()).setY(0);
-                state.appleEscape=findAppleEscape(p,opponent,away);
-                if(state.appleEscape==null){
-                    state.action=p.hasLineOfSight(opponent)&&NativeControl.reach(opponent,p)<=3
-                        ?"apple-corner-fight":clearWall(actor,state,tick,away,null,true);
-                    if(state.action.isEmpty())state.action="apple-corner-fight";
-                }
-            }
-        }
         if(state.action.isEmpty()&&!danger&&!burning&&!retreating&&!NativeControl.flag(order,"meleeBusy")
             &&!NativeControl.flag(order,"rangedAim")&&state.miningTick!=Bukkit.getCurrentTick()-1){
             var across=jumpAcrossWall(actor,opponent);
@@ -1014,7 +1384,10 @@ final class UhcTools {
                 state.action="wall-cross-jump";return state.action;
             }
         }
-        if(state.action.isEmpty()&&!danger&&!burning)state.action=mineWall(actor,opponent,order,state,tick);
+        boolean trappedContact=touchingWeb(opponent)!=null&&p.hasLineOfSight(opponent)&&NativeControl.reach(p,opponent)<=4.35;
+        if(state.action.isEmpty()&&!danger&&!burning&&!trappedContact)state.action=mineWall(actor,opponent,order,state,tick);
+        if(state.action.isEmpty()&&!danger&&!burning&&web==null&&!state.rescueWater.isEmpty())
+            state.action=waterEscape(actor,state,null,tick,true);
         if(state.action.isEmpty()&&cleanup)state.action=waterEscape(actor,state,null,tick,true);
         if(state.action.isEmpty()&&cleanup)state.action=recoverLava(actor,opponent,state,tick);
         if(state.action.isEmpty()&&cleanup)state.action=takeEnemyWater(actor,opponent,state);
@@ -1033,28 +1406,32 @@ final class UhcTools {
         boolean wantsWater=preparingWater(opponent);
         var self=p.getBoundingBox().clone().expand(.18,0,.18);
         if(self.overlaps(BoundingBox.of(feet))||self.overlaps(BoundingBox.of(above)))return "";
-        if(water!=null&&has(p,6,Material.LAVA_BUCKET)){
-            if(!self.overlaps(BoundingBox.of(water))&&!adjacentWater(water)&&pour(actor,water)){
-                state.lava=source(water,Material.LAVA)?water:null;state.lavaAt=tick;state.waitingForWater=false;return "water-replaced";
-            }
+        if(water!=null||wantsWater){
+            state.waitingForWater=true;
+            if(water==null&&feet.getType()!=Material.COBWEB&&placeBlock(actor,8,Material.COBWEB,feet))return "web-feet";
             return "";
         }
-        if(state.water!=null&&state.water.isEmpty()&&interior(state.water)&&state.water.getLocation().distanceSquared(opponent.getLocation())<=6){
-            if(!self.overlaps(BoundingBox.of(state.water))&&!adjacentWater(state.water)&&pour(actor,state.water)){
-                state.lava=state.water;state.lavaAt=tick;state.water=null;state.waitingForWater=false;return "lava-after-water";
-            }
-        }
-        if(state.waitingForWater&&wantsWater)return "";
         state.waitingForWater=false;
         if(canCut&&feet.getType()==Material.COBWEB&&above.getType()==Material.COBWEB
-            &&opponent.getBoundingBox().overlaps(BoundingBox.of(above))){
+            &&opponent.getBoundingBox().overlaps(BoundingBox.of(above))
+            &&NativeControl.sonMeleeLook(p.getEyeLocation(),opponent.getBoundingBox(),3)==null){
             return mineWeb(actor,state,above,"upper-web");
         }
-        if(!has(p,8,Material.COBWEB)&&feet.isEmpty()&&!adjacentWater(feet)&&pour(actor,feet)){
+        boolean settled=opponent.isOnGround()&&state.enemyMotion.clone().setY(0).lengthSquared()<=.0169;
+        boolean swingWindow=opponent.getCooledAttackStrength(.5f)<=.42f
+            &&opponent.getInventory().getItemInMainHand().getType()!=Material.BUCKET
+            &&opponent.getInventory().getItemInOffHand().getType()!=Material.BUCKET;
+        boolean trialFoot=actor.name.equals("WaveDogSon1")&&actor.match.startsWith("uhc-a_")
+            ||actor.name.equals("WaveDogSon2")&&actor.match.startsWith("uhc-b_");
+        if(canCut&&state.lava==null&&(!has(p,8,Material.COBWEB)||trialFoot)&&feet.isEmpty()&&settled
+            &&swingWindow&&!adjacentWater(feet)&&pour(actor,feet)){
             state.lava=feet;state.lavaAt=tick;return "lava-at-feet";
         }
         if(feet.getType()!=Material.COBWEB&&placeBlock(actor,8,Material.COBWEB,feet))return "web-feet";
-        if(feet.getType()==Material.COBWEB&&!adjacentWater(above)&&pour(actor,above)){state.lava=above;state.lavaAt=tick;return "lava-over-web";}
+        if(canCut&&state.lava==null&&feet.getType()==Material.COBWEB
+            &&opponent.getBoundingBox().overlaps(BoundingBox.of(above))&&!adjacentWater(above)&&pour(actor,above)){
+            state.lava=above;state.lavaAt=tick;return "lava-over-web";
+        }
         return "";
     }
 }
