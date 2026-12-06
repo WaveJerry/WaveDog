@@ -11,6 +11,7 @@ import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownEnderpearl;
 import net.minecraft.world.item.enchantment.EnchantmentHelper;
+import net.minecraft.world.item.WindChargeItem;
 import net.minecraft.world.phys.Vec3;
 import org.bukkit.FluidCollisionMode;
 import org.bukkit.Location;
@@ -34,7 +35,7 @@ final class SisterActions {
 
     private static final class Bout {
         int lastTick=Integer.MIN_VALUE,pearledAt,windAt,rocketAt=-1000,shieldAt=-1000;
-        int uploadRetry,launchedAt=-1000,lastHit=-1000,speedAt=-1000,retreatUntil,smashExitUntil;
+        int uploadRetry,uploadUntil,launchedAt=-1000,lastHit=-1000,speedAt=-1000,retreatUntil,smashExitUntil;
         int escapeFlightUntil=-1,flightResumeAt=-1000,lastSmash=-1000;
         boolean committed,evaded,climbingForSmash;
         double thrownY;
@@ -44,6 +45,7 @@ final class SisterActions {
     }
 
     private record Threat(boolean incoming,double millis,double damage,boolean stronger){}
+    private record WindIntercept(Vector direction,int ticks){}
     private record Dive(Vector miss,int ticks,int entersReach){
         boolean intercept(){return entersReach!=Integer.MAX_VALUE;}
     }
@@ -166,7 +168,7 @@ final class SisterActions {
         return new Dive(direction,closest,entersReach);
     }
 
-    private static double floorDistance(Player p){
+    static double floorDistance(Player p){
         var ray=p.getWorld().rayTraceBlocks(p.getLocation().add(0,.02,0),new Vector(0,-1,0),32,
             FluidCollisionMode.NEVER,true);
         return ray==null?32:Math.max(0,p.getY()-ray.getHitPosition().getY());
@@ -175,6 +177,92 @@ final class SisterActions {
     private static boolean openColumn(Player p){
         return p.getWorld().rayTraceBlocks(p.getEyeLocation(),new Vector(0,1,0),15,
             FluidCollisionMode.NEVER,true)==null;
+    }
+
+    private static boolean clearPath(Location from,Vector direction,double distance){
+        return from.getWorld().rayTraceBlocks(from,direction,distance,FluidCollisionMode.NEVER,true)==null;
+    }
+
+    private static Location sideSmash(Player p,Player target){
+        var base=target.getLocation();
+        var up=new Vector(0,1,0);
+        var toward=horizontal(base,p.getLocation());
+        if(toward.lengthSquared()<.01)toward=new Vector(1,0,0);
+        toward.normalize();
+        Location best=null;
+        double shortest=Double.POSITIVE_INFINITY;
+        for(int angle=0;angle<8;angle++){
+            var side=toward.clone().rotateAroundY(angle*Math.PI/4);
+            for(double distance:new double[]{1.35,2.05,2.65}){
+                var feet=base.clone().add(side.clone().multiply(distance)).add(0,.9,0);
+                double travel=feet.distanceSquared(p.getLocation());
+                if(travel>=shortest||!p.getWorld().getWorldBorder().isInside(feet))continue;
+                var eye=feet.clone().add(0,1.62,0);
+                if(NativeControl.sonMeleeLook(eye,target.getBoundingBox(),3)==null)continue;
+                // Leave room for a standing hitbox and a genuine free fall beside the roof.
+                if(!clearPath(feet.clone().add(-.31,0,-.31),up,7)
+                    ||!clearPath(feet.clone().add(-.31,0,.31),up,7)
+                    ||!clearPath(feet.clone().add(.31,0,-.31),up,7)
+                    ||!clearPath(feet.clone().add(.31,0,.31),up,7))continue;
+                best=feet;
+                shortest=travel;
+            }
+        }
+        return best;
+    }
+
+    private static boolean primaryWeapon(NativeControl.Actor a,Material weapon){
+        Player p=a.player();
+        boolean changing=amount(p,MACE,weapon)==0;
+        moveSupply(p,MACE,weapon);
+        if(changing&&amount(p,MACE,weapon)>0&&p.getInventory().getHeldItemSlot()==MACE)
+            a.handle.resetAttackStrengthTicker();
+        return select(a,MACE,weapon);
+    }
+
+    private static String coveredSword(NativeControl owner,NativeControl.Actor a,Player target,Bout b,
+                                       int tick,Location aim,Vector toward,boolean shielded,Map<String,Object> out){
+        Player p=a.player();
+        if(aim!=null)p.setRotation(aim.getYaw(),aim.getPitch());
+        if(shielded&&aim!=null&&select(a,AXE,Material.NETHERITE_AXE)){
+            if(p.getCooledAttackStrength(.5f)>=.08f&&tick-b.shieldAt>4){
+                out.put("axe",strike(owner,a,target,tick,"sister-axe-stun"));b.shieldAt=tick;
+                if(target.hasCooldown(Material.SHIELD))primaryWeapon(a,Material.DIAMOND_SWORD);
+            }
+            move(a,toward,false);
+            return "covered-axe";
+        }
+        if(!primaryWeapon(a,Material.DIAMOND_SWORD))return null;
+        double reach=NativeControl.reach(p,target);
+        if(aim!=null&&p.getCooledAttackStrength(.5f)>=.9f){
+            if(p.getFoodLevel()>6)p.setSprinting(true);
+            var hit=strike(owner,a,target,tick,"sister-covered-sword");
+            out.put("attack",hit);out.put("attacked",Boolean.TRUE.equals(hit.get("attempted")));
+            if(Boolean.TRUE.equals(hit.get("attempted"))){
+                b.lastHit=tick;b.retreatUntil=tick+3;
+                var away=evade(p,target,owner.velocity(target));
+                look(p,away);move(a,away,true);
+                return "covered-sword-hit";
+            }
+        }
+        Vector advance=toward;
+        if(aim==null&&toward.lengthSquared()>.01){
+            var origin=p.getLocation().add(0,.65,0);
+            var direct=toward.clone().normalize();
+            advance=new Vector();
+            for(double angle:new double[]{0,.8,-.8,1.45,-1.45}){
+                var direction=direct.clone().rotateAroundY(angle);
+                if(clearPath(origin,direction,1.35)){advance=direction;break;}
+            }
+            look(p,advance);
+        }
+        if(aim!=null&&toward.lengthSquared()>.01){
+            var lane=toward.clone().normalize();
+            double closing=owner.velocity(p).subtract(owner.velocity(target)).dot(lane);
+            advance=lane.multiply(reach-Math.max(0,closing)<2.65?-.65:.45);
+        }
+        move(a,advance,reach>3.4);
+        return "ground-sword-approach";
     }
 
     private static double damage(Player attacker,Player target,double fall,boolean potential){
@@ -382,25 +470,26 @@ final class SisterActions {
     private static boolean throwPearl(NativeControl.Actor a,Bout b,int tick){
         Player p=a.player();
         moveSupply(p,PEARL,Material.ENDER_PEARL);moveSupply(p,WIND,Material.WIND_CHARGE);
-        if(tick<b.uploadRetry||p.hasCooldown(Material.ENDER_PEARL)||p.hasCooldown(Material.WIND_CHARGE)
+        if(b.pearl!=null||tick<b.uploadRetry||p.hasCooldown(Material.ENDER_PEARL)||p.hasCooldown(Material.WIND_CHARGE)
             ||amount(p,PEARL,Material.ENDER_PEARL)==0||amount(p,WIND,Material.WIND_CHARGE)==0
             ||p.getHealth()+p.getAbsorptionAmount()<=BlastDamage.pearlDamage(p)+2||!openColumn(p))return false;
         var previous=java.util.Set.copyOf(a.handle.getEnderPearls());
         p.setRotation(p.getYaw(),-90);
         if(!use(a,PEARL,Material.ENDER_PEARL))return false;
         b.pearl=a.handle.getEnderPearls().stream().filter(pearl->!previous.contains(pearl)).findFirst().orElse(null);
-        b.thrownY=p.getY();b.pearledAt=tick;b.windAt=-1;b.uploadRetry=tick+31;b.committed=false;b.evaded=false;
+        b.thrownY=p.getY();b.pearledAt=tick;b.windAt=-1;b.uploadUntil=tick+8;b.uploadRetry=tick+31;
+        b.committed=false;b.evaded=false;
         return true;
     }
 
-    private static Vector windAim(NativeControl.Actor a,ThrownEnderpearl pearl){
+    private static WindIntercept windAim(NativeControl.Actor a,ThrownEnderpearl pearl){
         var origin=a.handle.getEyePosition();
         var motion=a.handle.getKnownMovement();
         if(a.player().isOnGround())motion=motion.multiply(1,0,1);
         Vec3 position=pearl.position().add(0,pearl.getBbHeight()/2,0);
         Vec3 velocity=pearl.getDeltaMovement();
-        double best=Double.POSITIVE_INFINITY;
-        Vec3 result=null;
+        double best=.4,speed=WindChargeItem.PROJECTILE_SHOOT_POWER;
+        WindIntercept result=null;
         for(int tick=1;tick<=15;tick++){
             velocity=velocity.add(0,-.03,0).scale(.99);
             Vec3 next=position.add(velocity);
@@ -408,29 +497,43 @@ final class SisterActions {
                 double fraction=sample/5.0,time=tick-1+fraction;
                 Vec3 aim=position.lerp(next,fraction).subtract(origin).subtract(motion.scale(time));
                 if(time<2||aim.y<3)continue;
-                double error=Math.abs(aim.length()-1.5*time);
-                if(error<best){best=error;result=aim;}
+                double error=Math.abs(aim.length()-speed*time);
+                if(error<best){
+                    var direction=new Vector(aim.x,aim.y,aim.z);
+                    var toContact=aim.add(motion.scale(time));
+                    if(!clearPath(a.player().getEyeLocation(),new Vector(toContact.x,toContact.y,toContact.z),toContact.length()))
+                        continue;
+                    best=error;result=new WindIntercept(direction,tick);
+                }
             }
             position=next;
         }
-        return result==null?new Vector(0,1,0):new Vector(result.x,result.y,result.z);
+        return result;
     }
 
     private static String upload(NativeControl.Actor a,Bout b,int tick,Map<String,Object> receipt){
         Player p=a.player();
         if(!b.pearl.isAlive()){
-            if(p.getY()>b.thrownY+3){
+            boolean reachedHeight=p.getY()>b.thrownY+3&&a.handle.position().distanceToSqr(b.pearl.position())<=9;
+            b.pearl=null;
+            if(reachedHeight){
                 b.launchedAt=tick;b.committed=false;
                 receipt.put("uploadGain",p.getY()-b.thrownY);
-                b.pearl=null;
                 return "upload-airborne";
             }
-            b.pearl=null;
             return "upload-ended-low";
         }
+        if(tick>=b.uploadUntil)return "upload-released";
         if(b.windAt<0&&tick-b.pearledAt>=2){
-            look(p,windAim(a,b.pearl));
-            if(use(a,WIND,Material.WIND_CHARGE)){b.windAt=tick;a.lastWindTick=tick;receipt.put("windUsed",true);}
+            var intercept=windAim(a,b.pearl);
+            if(intercept!=null){
+                look(p,intercept.direction());
+                if(use(a,WIND,Material.WIND_CHARGE)){
+                    b.windAt=tick;a.lastWindTick=tick;b.uploadUntil=tick+intercept.ticks()+4;
+                    receipt.put("windUsed",true);
+                    return "upload-wind";
+                }
+            }
         }
         return b.windAt<0?"upload-track-pearl":"upload-await-contact";
     }
@@ -478,7 +581,8 @@ final class SisterActions {
         boolean eating=eatingRecoveryFood(p),gliding=p.isGliding();
         boolean apple=appleNeeded(p)&&(NativeControl.has(p,Material.GOLDEN_APPLE)||NativeControl.has(p,Material.ENCHANTED_GOLDEN_APPLE));
         boolean beef=!apple&&p.getFoodLevel()<=13&&NativeControl.has(p,Material.COOKED_BEEF);
-        if(!eating&&((!apple&&!beef)||b.pearl!=null||p.hasActiveItem()&&a.handle.usingExclusiveItem()))return null;
+        if(!eating&&((!apple&&!beef)||b.pearl!=null&&tick<b.uploadUntil
+            ||p.hasActiveItem()&&a.handle.usingExclusiveItem()))return null;
 
         boolean threatened=threat.incoming()||outmatched;
         var away=threatened?dodgeDive(p,target,enemyMotion,threat):evade(p,target,enemyMotion);
@@ -553,7 +657,9 @@ final class SisterActions {
     private static String maceHit(NativeControl owner,NativeControl.Actor a,Player target,Bout b,int tick,
                                   Location aim,Vector motion,Threat threat,Map<String,Object> out){
         Player p=a.player();
-        if(p.isGliding()||aim==null||!select(a,MACE,Material.MACE))return null;
+        if(p.isGliding()||aim==null)return null;
+        if(!p.isOnGround()&&(motion.getY()>=0||p.getFallDistance()<=MIN_SMASH))return null;
+        if(!primaryWeapon(a,Material.MACE))return null;
         boolean smash=!p.isOnGround()&&motion.getY()<0&&p.getFallDistance()>MIN_SMASH;
         boolean ground=p.isOnGround()&&p.getCooledAttackStrength(.5f)>=.85f&&tick>=b.retreatUntil;
         if(!smash&&!ground)return null;
@@ -639,6 +745,10 @@ final class SisterActions {
         var motion=owner.velocity(p);
         var enemyMotion=owner.velocity(target);
         double floor=floorDistance(p),reach=NativeControl.reach(p,target),height=p.getY()-target.getY();
+        boolean challenger=a.name.equals("WaveDogSister2")&&a.match!=null;
+        boolean highPressure=challenger&&a.match.startsWith("practice-mace-2-");
+        boolean flank=challenger&&a.match.startsWith("practice-mace-3-");
+        if(highPressure||flank)out.put("challenger",highPressure?"high-smash":"flank-intercept");
         var offset=horizontal(p.getLocation(),target.getLocation());
         double horizontal=offset.length();
         double fall=p.isGliding()?0:p.getFallDistance();
@@ -671,6 +781,11 @@ final class SisterActions {
         String recovery=appleRecovery(a,b,target,offset,motion,enemyMotion,threat,flight,floor,reach,outmatched,tick);
         if(recovery!=null)return recovery;
         boolean shielded=target.isBlocking()&&!target.hasCooldown(Material.SHIELD);
+        if(highPressure&&p.isGliding()&&!dangerousDive&&height>2&&height<15&&horizontal>4
+            &&horizontal<22&&tick-b.rocketAt>=25&&offset.lengthSquared()>.01
+            &&poweredClimb(a,b,flight,offset.clone().normalize().setY(.6).normalize(),tick,true)){
+            return "challenger-high-climb";
+        }
         if(tick<=b.escapeFlightUntil&&!p.isOnGround()&&(dangerousDive||height<4)){
             var heading=dangerousDive?dodgeDive(p,target,enemyMotion,threat):b.escapeHeading;
             if(heading.lengthSquared()>.01&&poweredClimb(a,b,flight,heading.clone().setY(.75).normalize(),tick,true))
@@ -687,11 +802,11 @@ final class SisterActions {
                 move(a,away,false);return "finish-item-use-evade";
             }
             if(p.hasActiveItem())a.handle.stopUsingItem();
-            if(b.pearl==null&&!shielded){
+            if(!shielded){
                 String first=maceHit(owner,a,target,b,tick,melee,motion,threat,out);
                 if(first!=null)return first;
             }
-            if(b.pearl==null&&flight!=null&&climb(a,b,threat,away,motion,floor,tick,flight))return "avoid-climb";
+            if(flight!=null&&climb(a,b,threat,away,motion,floor,tick,flight))return "avoid-climb";
             if(p.isGliding()){
                 var flightAway=away.clone().setY(.28);
                 var course=flight.steer(flightAway,flight.glide(flightAway,false));
@@ -704,9 +819,8 @@ final class SisterActions {
             restoreChest(p);look(p,away);move(a,away,true);
             if(landInWater(a,b,motion))return "evade-water";
             if(b.pearl!=null){
-                String action=upload(a,b,tick,out);
+                out.put("uploadPhase",upload(a,b,tick,out));
                 move(a,away,true);
-                return action;
             }
             return "avoid-incoming-smash";
         }
@@ -717,11 +831,14 @@ final class SisterActions {
         if(p.hasActiveItem())a.handle.stopUsingItem();
         if(b.pearl!=null){
             if(landInWater(a,b,motion))return "upload-water-clutch";
-            return upload(a,b,tick,out);
-        }
-        if(p.isOnGround()&&tick<b.retreatUntil){
-            var away=evade(p,target,enemyMotion);look(p,away);move(a,away,true);
-            return "ground-hit-retreat";
+            String action=upload(a,b,tick,out);
+            out.put("uploadPhase",action);
+            if("upload-airborne".equals(action))primaryWeapon(a,Material.MACE);
+            if("upload-wind".equals(action)){
+                var heading=reach<=3.5?evade(p,target,enemyMotion):offset;
+                move(a,heading,false);
+                return action;
+            }
         }
         if(!p.isOnGround()&&motion.getY()>.1&&tick<b.smashExitUntil){
             var away=evade(p,target,enemyMotion);look(p,away);move(a,away,false);
@@ -729,6 +846,58 @@ final class SisterActions {
         }
         if(collectWater(a,b))return "recover-water";
         if(b.water==null||b.water.getType()!=Material.WATER)moveSupply(p,WATER,Material.WATER_BUCKET);
+        boolean covered=horizontal<=25&&!clearPath(target.getEyeLocation(),new Vector(0,1,0),9);
+        Location side=covered?sideSmash(p,target):null;
+        if(covered){
+            out.put("smashRoute",side==null?"covered":"side");
+            if(p.isOnGround()){
+                if(side!=null){
+                    boolean canLaunch=(reach>3||tick<b.retreatUntil||melee==null)&&openColumn(p);
+                    if(canLaunch&&throwPearl(a,b,tick)){
+                        out.put("pearlThrown",true);
+                        return "side-smash-upload";
+                    }
+                    var approachSide=horizontal(p.getLocation(),side);
+                    if(!openColumn(p)&&approachSide.lengthSquared()>1&&melee==null
+                        &&clearPath(p.getEyeLocation(),approachSide,Math.min(3,approachSide.length()))
+                        &&clearPath(p.getLocation().add(0,.5,0),approachSide,Math.min(3,approachSide.length()))){
+                        look(p,approachSide);move(a,approachSide,true);
+                        return "side-smash-launch-space";
+                    }
+                }
+                if(tick>=b.retreatUntil){
+                    String sword=coveredSword(owner,a,target,b,tick,melee,offset,shielded,out);
+                    if(sword!=null)return sword;
+                }
+            }else if(side==null&&melee==null){
+                // Set down beside the shelter when it blocks every smash angle.
+                var away=horizontal(target.getLocation(),p.getLocation());
+                if(away.lengthSquared()<.01)away=evade(p,target,enemyMotion);
+                if(landInWater(a,b,motion))return "covered-water-clutch";
+                if(p.isGliding()){
+                    var heading=away.clone().normalize().setY(-.15);
+                    var course=flight.steer(heading,flight.glide(heading,false));
+                    if(course.reason()!=null)return avoidFlightCollision(a,b,course,floor,tick);
+                    look(p,course.heading());
+                }else{
+                    look(p,away);move(a,away,floor<2);
+                }
+                return "covered-land";
+            }
+        }
+        if(!covered&&p.isOnGround()&&amount(p,MACE,Material.DIAMOND_SWORD)>0
+            &&(reach>3||tick<b.retreatUntil||melee==null)&&throwPearl(a,b,tick)){
+            out.put("pearlThrown",true);
+            return "reopen-smash-upload";
+        }
+        if(p.isOnGround()&&tick<b.retreatUntil){
+            var away=evade(p,target,enemyMotion);look(p,away);move(a,away,true);
+            return "ground-hit-retreat";
+        }
+        if(!covered&&p.isOnGround()&&(melee!=null||horizontal<=5&&Math.abs(height)<=1.25)){
+            String sword=coveredSword(owner,a,target,b,tick,melee,offset,shielded,out);
+            if(sword!=null)return sword;
+        }
         if(floor>3||p.isOnGround()||motion.getY()>-.3){
             String pursuit=pursueHeight(a,b,target,offset,enemyMotion,height,tick,out,flight);
             if(pursuit!=null)return pursuit;
@@ -744,9 +913,14 @@ final class SisterActions {
             }
         }
         // Project the target separately from the pilot's inertia; melee still uses the live hitbox.
-        int lead=(int)Math.clamp(Math.round(horizontal/Math.max(.8,motion.clone().setY(0).length())),1,8);
+        int lead=(int)Math.clamp(Math.round(horizontal/Math.max(.8,motion.clone().setY(0).length())),1,flank?12:8);
         var path=flight==null?null:SisterFlight.targetPath(target,enemyMotion,target.getY()-floorDistance(target),16);
         var intercept=path==null?target.getLocation().toVector():path[lead].clone();
+        if(side!=null&&flight!=null)intercept=side.toVector();
+        if(flank&&p.isGliding()&&horizontal>7&&height>4&&offset.lengthSquared()>.01){
+            var lateral=offset.clone().normalize().rotateAroundY(Math.PI/2);
+            intercept.add(lateral.multiply(Math.clamp(horizontal*.2,0,2.4)));
+        }
         var glideLook=intercept.add(new Vector(0,.85,0)).subtract(p.getEyeLocation().toVector());
         // Preserve height during transit, then steepen in the closing corridor.
         double descent=horizontal<=8&&height>3.5?Math.max(2.2,horizontal*.95):horizontal*.38;
@@ -759,7 +933,7 @@ final class SisterActions {
         }
         var dive=flight==null?null:predictDive(p,target,motion,path,floor);
         if(p.isGliding()){
-            select(a,MACE,Material.MACE);
+            primaryWeapon(a,Material.MACE);
             var approach=path[dive.ticks()].clone().subtract(p.getLocation().toVector()).setY(0);
             double remaining=dive.miss().dot(approach.clone().normalize());
             var falling=flight.falling(4);
@@ -844,7 +1018,7 @@ final class SisterActions {
         if(b.evaded&&horizontal>4.5&&throwPearl(a,b,tick)){
             out.put("pearlThrown",true);return "evade-upload";
         }
-        if(p.isOnGround()&&horizontal>3.3&&horizontal<=19&&tick-b.lastHit>=4
+        if(p.isOnGround()&&horizontal>3.3&&horizontal<=(highPressure?28:19)&&tick-b.lastHit>=4
             ||!p.isOnGround()&&height>0&&floor>5&&motion.getY()<.10
                 &&b.launchedAt+7<tick&&horizontal>3.5&&(potential<3||rebound&&horizontal>=10&&!dive.intercept())){
             if(throwPearl(a,b,tick)){out.put("pearlThrown",true);return "upload-pearl";}

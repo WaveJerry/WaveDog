@@ -52,7 +52,7 @@ final class NativePlayer extends ServerPlayer {
             // reproduce that client's unchanged motion, not integrate a ghost hit.
             if(hit.blocked&&!hit.positiveDamage&&!hit.velocity){setDeltaMovement(before);restoredBlockedMotion++;}
             String name=getGameProfile().name();
-            if(isAlive()&&(name.equals("WaveDogFather")||name.equals("WaveDogSister")||name.matches("WaveDogSon[12]?"))
+            if(isAlive()&&(name.matches("WaveDogFather[12]?")||name.matches("WaveDogSister[12]?")||name.matches("WaveDogSon[12]?"))
                 &&getBukkitEntity().hasMetadata("wavedog-duel-owner"))CrystalActions.equipTotem(getBukkitEntity());
             hurtContext=previous;
         }
@@ -62,9 +62,9 @@ final class NativePlayer extends ServerPlayer {
         lastPhysicsTick=tick;
         if(queuedMotion!=null){setDeltaMovement(queuedMotion);queuedMotion=null;}
         setSpeed((float)getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED));
-        if(getGameProfile().name().equals("WaveDogSister")){
-            // A native player has no remote client to acknowledge the world change.
-            if(isChangingDimension())hasChangedDimension();
+        // A native player has no remote client to acknowledge the world change.
+        if(isChangingDimension())hasChangedDimension();
+        if(getGameProfile().name().matches("WaveDogSister[12]?")){
             // Authoritative travel already records the descent in Entity.move.
             super.doTick();
             return;
@@ -100,7 +100,7 @@ final class NativePlayer extends ServerPlayer {
                 if(nativePlayer.hurtContext!=null)nativePlayer.hurtContext.velocity=true;
             }
             if(packet instanceof ClientboundExplodePacket explosion&&nativePlayer.queuedMotion!=null
-                &&nativePlayer.getGameProfile().name().equals("WaveDogSister")){
+                &&nativePlayer.getGameProfile().name().matches("WaveDogSister[12]?")){
                 // Wind Burst arrives after the mace's vertical motion reset. Preserve
                 // the later additive impulse when applying the queued reset.
                 explosion.playerKnockback().ifPresent(impulse->

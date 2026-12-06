@@ -121,18 +121,129 @@
       "work/wavedog-native/policy/protocol-son-shield-script.js": "38d66cf428f4bd86e0faf139ae661ccc89da1d79c594a41210fe68bb1b0c46f3",
       "work/wavedog-native/policy/protocol-unified-son-brain.js": "c36a28aad7440a9a51e8dc0bfc8fba72eaee0f686127b4fafd9c51e8fecfac61",
       "work/wavedog-native/policy/wavedog-arrow-predictor.js": "e7a51339443b14f5290479877f829317225ef12f13b9c521b6ee0e226aaeaa2b",
-      "work/wavedog-native/src/local/wavedog/nativecontrol/NativeControl.java": "f776d71f4c00ad2661e8ce6594b57ae90474a4f73ff7394e8c028f53937c6fa3",
-      "work/wavedog-native/src/local/wavedog/nativecontrol/UhcTools.java": "90b985a0f1db8471a1e11ed938ba4d0442cb7bd9d0b096501a4338655f152cd1",
-      "work/wavedog-native/src/local/wavedog/nativecontrol/CrystalActions.java": "7c778cd37efb8af0a9d17031e11a05ed00ad41a5c065b57ea397dfeae8b2150e",
-      "work/wavedog-native/src/local/wavedog/nativecontrol/SisterActions.java": "1afca7fe96dc20125096c906d502db7d17d11a4708383b77990d01d6c4a68f6d",
-      "work/wavedog-native/src/local/wavedog/nativecontrol/CrystalPositioning.java": "626ea8fb49bdc3984b7cf87e49a398a59a58a2deed8a997e162414675d435d13",
-      "work/wavedog-native/src/local/wavedog/nativecontrol/NativePlayer.java": "5de94330dfd0ccf6b778a85040cfb5ff65ec37a3b7349ad24709062a0b12a22b",
-      "work/wavedog-native/src/local/wavedog/nativecontrol/SisterFlight.java": "861ce248b4efa58f2dca4973db45a1ab2ace6336627407d21cac9015ba2e9428",
-      "work/wavedog-punengbho/crystal-kit.json": "fb002cfd45b8fde9e6207d68270390580bbe5320abd46c49a7945f33be98dd11"
+      "work/wavedog-native/src/local/wavedog/nativecontrol/NativeControl.java": "89e086f502294aadc407493b8a99b493fd744e852964d4848becced276e79ba8",
+      "work/wavedog-native/src/local/wavedog/nativecontrol/UhcTools.java": "9f9789476bbe72555d665413751bfabc513971d2cbfa964b3a81c45347a7c776",
+      "work/wavedog-native/src/local/wavedog/nativecontrol/CrystalActions.java": "1b73feb820f8add831633ce2a207e6de6b437299a168288164f9b3eaf778ec0c",
+      "work/wavedog-native/src/local/wavedog/nativecontrol/SisterActions.java": "b3d8b6d7807e4f628f12ca812854024f33c3f0f437f5daad757f5c0d47c20863",
+      "work/wavedog-native/src/local/wavedog/nativecontrol/CrystalPositioning.java": "9b402580dd0e0ff1411eb26a95ac28a69ffeff10e483afbdf4ce21534e7511c0",
+      "work/wavedog-native/src/local/wavedog/nativecontrol/NativePlayer.java": "aac3b8c1342c826eddaa915bc61010b84139d4009f0d324c0bb6ca6229a0f321",
+      "work/wavedog-native/src/local/wavedog/nativecontrol/SisterFlight.java": "4d557b66367ed0e6b5908269faa5f236dad24f9baf7c38bbf27208d9a5c7dffa",
+      "work/wavedog-punengbho/crystal-kit.json": "fb002cfd45b8fde9e6207d68270390580bbe5320abd46c49a7945f33be98dd11",
+      "work/wavedog-arena-guard/src/local/wavedog/arenaguard/ArenaGuard.java": "af90434e766665dbffe2f494d998b8027bd3ed1b1c639e5ccb144ba68cc6a726",
+      "variants/mace/work/wavedog-punengbho/src/local/wavedog/punengbho/PunengbhoCore.java": "4259c040a409327763531ab01d7d6122fdf0b5bd8dc94159add469cd558c650b",
+      "variants/mace/work/wavedog-punengbho/src/local/wavedog/punengbho/SisterArena.java": "c2e326f7d5d9543edc8e51ba02fe63b31e89e89d296bbda2eec6351064928bb6"
     },
     "verifiedServerPluginSha256": {
-      "WaveDogNativeControl.jar": "3fa417568ab9e571dde38185986b070a211d49210d25ed6d6a00d777523bea35",
-      "WaveDogFatherCore.jar": "4ec56b058e7c54a55514ea10ffe9f6698bbafbefc68186a8fd9c7e270701ff39"
+      "WaveDogArenaGuard.jar": "c68c54a225f10da767018950510e5eab21e7b2bb28b3865c949aeede945fd069",
+      "WaveDogNativeControl.jar": "204e4f9bca1efb7df513c3f9b2bd8b0af5722e818533033a77ad747888f9a1d6",
+      "WaveDogSisterCore.jar": "74e7747c68eb7ba9367abdea23631c069399f0fc444fc6179be8b928e4387eb7",
+      "WaveDogFatherCore.jar": "3ed047fdf38e7c0d2de112aca24294a0adb98095c744ad9b0a826f9ffad2a0ad"
+    },
+    "verifiedJavaClasses": {
+      "work/wavedog-arena-guard/src/local/wavedog/arenaguard/ArenaGuard.java": {
+        "plugin": "WaveDogArenaGuard.jar",
+        "classes": {
+          "local/wavedog/arenaguard/ArenaGuard$1.class": "99a376a01fa4ebe64cc9a069afd3ec2048a8a6cc2c25c4f3b87f965c5a8e0702",
+          "local/wavedog/arenaguard/ArenaGuard.class": "928e7ad5cc4cf512964f6bd6b1e0ffb35a9406605c26847fb423e50a1dc67466"
+        }
+      },
+      "work/wavedog-native/src/local/wavedog/nativecontrol/CrystalActions.java": {
+        "plugin": "WaveDogNativeControl.jar",
+        "classes": {
+          "local/wavedog/nativecontrol/CrystalActions$1.class": "f71f03fb5bb93013dcd4d62233b351e2971ed60ef3db73c7f7ac59522e64159c",
+          "local/wavedog/nativecontrol/CrystalActions$BlastCandidate.class": "0f1660f349f2027574f8fa06e6f41789818525b82bb75628a17a8581542bd2f8",
+          "local/wavedog/nativecontrol/CrystalActions$BlastPressure.class": "44cd319afddde86caabb28337a4f255d7de667558444ec37e370fb8ca1610d66",
+          "local/wavedog/nativecontrol/CrystalActions$BlastRun.class": "b05e3d36a8e1eba970b30ff197cde3906592a2b954fdfadd0416a26294f13d0a",
+          "local/wavedog/nativecontrol/CrystalActions$BlastThreat.class": "1673cc50404c4d0e4270d3f900e0ae00852efa5e0bd1b0e6eed2db2b27729ee7",
+          "local/wavedog/nativecontrol/CrystalActions$Bout.class": "467b43cfdd035497bfa42c1eec7a5a36cb72ad191e137ac875cc170007c268cf",
+          "local/wavedog/nativecontrol/CrystalActions$Click.class": "d70597bfdc703f1ab7868957ca90900681d5abe1d3163cc00d4eb60ce20d0c08",
+          "local/wavedog/nativecontrol/CrystalActions$CrystalHit.class": "9da38b30a1952af4ffaa8ca5960b0aa710b0118452bfe43e4f942c9d63d5520f",
+          "local/wavedog/nativecontrol/CrystalActions$EscapePearl.class": "638993e022f4b224bc567ebb065ccf28117b0beb2db3cb4094e38f56246e7295",
+          "local/wavedog/nativecontrol/CrystalActions$PearlLanding.class": "60e387fe6a41d47f7649cc812682d344e9496611a8ee907e574430b8aa45941f",
+          "local/wavedog/nativecontrol/CrystalActions$PlacedAnchor.class": "a3d30fd3a2a07aca0be1f046a5dcb302a6088ad3a08311ed184c51e366bbd8c9",
+          "local/wavedog/nativecontrol/CrystalActions$PursuitPearl.class": "7dc436dd6988a0a90328c587da45f20dc2ce675d940cc3968b4b818a04d3902b",
+          "local/wavedog/nativecontrol/CrystalActions$ShelterAnchor.class": "e296dc1a5206b88c8139ec28f0066f2f6724432f73baef0be1b4c84c9455faf9",
+          "local/wavedog/nativecontrol/CrystalActions$ShelterPearl.class": "8252dffa7aabc2e18846869865bfc9821363faab67a9bb37995de5786e5e199f",
+          "local/wavedog/nativecontrol/CrystalActions.class": "389ae01a6d0d602bf89a7fb1084f063aa6582a8e11affa1e7cf13584ddd0e8a6"
+        }
+      },
+      "work/wavedog-native/src/local/wavedog/nativecontrol/CrystalPositioning.java": {
+        "plugin": "WaveDogNativeControl.jar",
+        "classes": {
+          "local/wavedog/nativecontrol/CrystalPositioning$Approach.class": "c37b9b3658291cbfca3c9f3d4bf2f1f09090d575da364cb95d031e1aaefe857b",
+          "local/wavedog/nativecontrol/CrystalPositioning$LoopMonitor$Cell.class": "fce0a615f34c89e1d3a59334399e151f2820c0700c2eae76ffe4e1f9d63c62e2",
+          "local/wavedog/nativecontrol/CrystalPositioning$LoopMonitor$Entry.class": "9c2aba38cfae800505384048927756403cd5956c49286cb26ab1caf417889528",
+          "local/wavedog/nativecontrol/CrystalPositioning$LoopMonitor.class": "8f6bff5d8bfb8269cc303ee8f09860823b3e115d570fce05b07ca8867e03dbf4",
+          "local/wavedog/nativecontrol/CrystalPositioning$Phase.class": "72dc4c5f57e175e70ddb6a06d870c7d5a6ee384d5a8582648141d1bf806db131",
+          "local/wavedog/nativecontrol/CrystalPositioning$StationaryMonitor.class": "1dfa75f861cafcd92f82362281fa5024f86629d8ed4c9ca5247d6948b7fd65f1",
+          "local/wavedog/nativecontrol/CrystalPositioning.class": "3fac0789911527caef16cb47eda2455fff0ea0d5fdd838cdfaae0c35c9cbaaa0"
+        }
+      },
+      "work/wavedog-native/src/local/wavedog/nativecontrol/NativeControl.java": {
+        "plugin": "WaveDogNativeControl.jar",
+        "classes": {
+          "local/wavedog/nativecontrol/NativeControl$Actor.class": "868885e2775b28e13125d79b5d0727301daa269579f9068bc1d48e356fa2a4b7",
+          "local/wavedog/nativecontrol/NativeControl.class": "68e15dd1dd2a233ed4e0d5bb1b39dd4f7f1124f2480049bcc796e45754834252"
+        }
+      },
+      "work/wavedog-native/src/local/wavedog/nativecontrol/NativePlayer.java": {
+        "plugin": "WaveDogNativeControl.jar",
+        "classes": {
+          "local/wavedog/nativecontrol/NativePlayer$HurtContext.class": "5b7429d8e20c7917ebf7664b68c512b07620426bed6b87968d4aecfc31e61408",
+          "local/wavedog/nativecontrol/NativePlayer$LocalConnection.class": "2d0bba1f3df385e64ce86d5cd400067ae9b3c2ed25657156398afd4dbfab8c8a",
+          "local/wavedog/nativecontrol/NativePlayer$LocalListener.class": "9e189edc27ed53ca6a7e781767ddef928211de57d29f50a12ea1fb5804ed6f64",
+          "local/wavedog/nativecontrol/NativePlayer.class": "6c749b9337eb31f6bcbf2e59563555b17be2ca7444f858e60662ccbb028ad258"
+        }
+      },
+      "work/wavedog-native/src/local/wavedog/nativecontrol/SisterActions.java": {
+        "plugin": "WaveDogNativeControl.jar",
+        "classes": {
+          "local/wavedog/nativecontrol/SisterActions$Bout.class": "6ca405c3ea680f1a4425a04a9724c50caae149f21f9cf969243489b537527c62",
+          "local/wavedog/nativecontrol/SisterActions$Dive.class": "63926267d9b938a4e70bf54d261667eb1d426621bdefd832ada95c1575ae88cd",
+          "local/wavedog/nativecontrol/SisterActions$Threat.class": "c8dde33b308cac90250d4a1a009cdb770aa1378c2509a537129a85bd9c3c59b2",
+          "local/wavedog/nativecontrol/SisterActions$WindIntercept.class": "c098cfc9cc42cf793ebd71503a86e5fd2e944756e75340f43e2f1c4e1edacb7b",
+          "local/wavedog/nativecontrol/SisterActions.class": "6add721f7a50b8b8b551577ae50c7c6dbc06ceda8d3074415f85892401168a83"
+        }
+      },
+      "work/wavedog-native/src/local/wavedog/nativecontrol/SisterFlight.java": {
+        "plugin": "WaveDogNativeControl.jar",
+        "classes": {
+          "local/wavedog/nativecontrol/SisterFlight$Course.class": "cab1daffe1f7bbb31da8632203cc2332ed21c07226008309d37c78ce641c1dfa",
+          "local/wavedog/nativecontrol/SisterFlight$Impact.class": "038ab61db0626567e204b03fab085ddaebc022a2a8a4dadb7b713cdc43b8ff4b",
+          "local/wavedog/nativecontrol/SisterFlight.class": "4cb7b54320579bfe118e7e612366f836edec25a3237b777a02bb43182d297472"
+        }
+      },
+      "work/wavedog-native/src/local/wavedog/nativecontrol/UhcTools.java": {
+        "plugin": "WaveDogNativeControl.jar",
+        "classes": {
+          "local/wavedog/nativecontrol/UhcTools$Bout.class": "7c292aa672de7227e447ab6ba9fe54cd7970a9171b299310bc404dd61107d21e",
+          "local/wavedog/nativecontrol/UhcTools$BucketUse.class": "6489a1051c9455ab8e8e2fac0b9a09b74d3c706783668823c5b61dcb13ba4048",
+          "local/wavedog/nativecontrol/UhcTools$Cover.class": "aee0e74c8406065b922c263583bb55740ec674b2bd5700f754887bc3ccf66ab4",
+          "local/wavedog/nativecontrol/UhcTools$CrystalWallPlan.class": "1ee2762d4a8a16829f8ef81e987e2c2bc7b8598b91de5dad662104e7962b71d6",
+          "local/wavedog/nativecontrol/UhcTools$Hit.class": "7f9a2d73646cff835845b7dad76969a123486f936693a5b773aabaf51babd346",
+          "local/wavedog/nativecontrol/UhcTools$RescueWater.class": "c3bd9eefa64cf8c7416f1e3bdda239a5fbc1b611c40de36fd8a96f1617383db0",
+          "local/wavedog/nativecontrol/UhcTools$Route.class": "202edade714b7a85fff586329fcc42a36c74b0814bca8dd650f69a475d5b2430",
+          "local/wavedog/nativecontrol/UhcTools$Segment.class": "0fa031bf812cd11c854dab4cf22ef7eba33bf80069b410e7f7c35a7bcd892908",
+          "local/wavedog/nativecontrol/UhcTools$WallCross.class": "4196c13e6744cdd76dd6305a52422990fa679f14f5e7b5f09281a2518e860ff3",
+          "local/wavedog/nativecontrol/UhcTools$WallGoal.class": "7eb3cb8d5523ca5974d8d992731c30b9a28d7b78623588cf53dce7aaa91835dc",
+          "local/wavedog/nativecontrol/UhcTools$WallStep.class": "651017dee2c89a064e3341228ba2ecfe8886abfde66f34b002b2077c925c0d2d",
+          "local/wavedog/nativecontrol/UhcTools.class": "b6143c877756ef866b13bf83c1dc318f97baebd57a6b63579caedfabf955b9f5"
+        }
+      },
+      "variants/mace/work/wavedog-punengbho/src/local/wavedog/punengbho/PunengbhoCore.java": {
+        "plugin": "WaveDogSisterCore.jar",
+        "classes": {
+          "local/wavedog/punengbho/PunengbhoCore$Intent.class": "dec3363d7219f3979159f9304f85713b06b9be6f59a48bcb684461007c28e3d0",
+          "local/wavedog/punengbho/PunengbhoCore.class": "f74238031a4b92e4dfd879ecc4e65ac92cc29e00fa492db32cf7d4d43d9e1b9d"
+        }
+      },
+      "variants/mace/work/wavedog-punengbho/src/local/wavedog/punengbho/SisterArena.java": {
+        "plugin": "WaveDogSisterCore.jar",
+        "classes": {
+          "local/wavedog/punengbho/SisterArena$Platform.class": "234af40a52902b8247f0244e73b5c8dd994e265c37e630b14897cd586e17e535",
+          "local/wavedog/punengbho/SisterArena.class": "b92cb15ed8d02a0f4dae25d4cd633fe55189d17410bea5963031db75cfe22d01"
+        }
+      }
     }
   }
 }

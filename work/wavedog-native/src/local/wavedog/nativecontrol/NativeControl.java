@@ -181,12 +181,12 @@ public final class NativeControl extends JavaPlugin implements Listener {
         primary();Actor a=actors.get(name);if(a==null||a.handle==null||Bukkit.getPlayerExact(name)!=a.player())return false;
         String type=String.valueOf(row.get("type"));int tick=Bukkit.getCurrentTick();
         if(type.equals("prepare")){
-            if(name.equals("WaveDogSister"))SisterActions.end(a);
+            if(name.matches("WaveDogSister[12]?"))SisterActions.end(a);
             a.match=String.valueOf(row.get("matchId"));a.opponent=String.valueOf(row.get("opponent"));a.frames.clear();a.active=false;
             a.loggedFrames=0;a.journalFailure=null;
             a.lastDecisionTick=a.lastAttackTick=-1;a.lastWindTick=a.lastAimTick=-1000;a.shotEvent=a.loadCycle=a.rangedEvent=0;a.wasLoading=a.wasBow=false;
             a.shotTick=a.loadEndedAt=-1000;a.shotWeapon="";a.loadResult=null;
-            if(name.equals("WaveDogSon"))UhcTools.craftPlate(a.player());
+            if(name.matches("WaveDogSon[12]?"))UhcTools.craftPlate(a.player());
             policy.reset(name,a.opponent);hold(a);
             a.lastAimTick=tick+((Number)row.getOrDefault("startAfterTicks",200)).intValue();
             a.lastWindTick=tick+ThreadLocalRandom.current().nextInt(12,46);
@@ -198,8 +198,8 @@ public final class NativeControl extends JavaPlugin implements Listener {
         }
         else if(type.equals("end")){
             if(dialogue!=null)dialogue.end(a,row);
-            if(name.equals("WaveDogSon")||name.equals("WaveDogFather"))UhcTools.end(a);
-            if(name.equals("WaveDogSister"))SisterActions.end(a);
+            if(name.matches("WaveDogSon[12]?")||name.matches("WaveDogFather[12]?"))UhcTools.end(a);
+            if(name.matches("WaveDogSister[12]?"))SisterActions.end(a);
             a.active=false;hold(a);a.player().setSneaking(false);var end=new LinkedHashMap<String,Object>(row);
             Bukkit.getScheduler().runTask(this,()->save(a,end));
         }else if(a.match!=null&&Objects.equals(a.match,row.get("matchId"))){
@@ -376,7 +376,7 @@ public final class NativeControl extends JavaPlugin implements Listener {
                         }
                     }
                 }
-                boolean watchFire=a.active&&a.name.equals("WaveDogSon");
+                boolean watchFire=a.active&&a.name.matches("WaveDogSon[12]?");
                 int fireBefore=watchFire?a.player().getFireTicks():0;
                 boolean lavaBefore=watchFire&&a.player().isInLava();
                 a.handle.physics(tick);
@@ -479,7 +479,7 @@ public final class NativeControl extends JavaPlugin implements Listener {
         var arrows=new ArrayList<Map<String,Object>>();for(var entity:p.getNearbyEntities(32,16,32))if(entity instanceof AbstractArrow arrow&&!arrow.isInBlock()){
             var at=arrow.getLocation();var velocity=arrow.getVelocity();var item=new LinkedHashMap<String,Object>();item.put("id",arrow.getEntityId());
             item.put("x",at.getX());item.put("y",at.getY());item.put("z",at.getZ());item.put("vx",velocity.getX());item.put("vy",velocity.getY());item.put("vz",velocity.getZ());item.put("ageMs",0);
-            if(a.name.equals("WaveDogSon")){item.put("inWater",arrow.isInWater());item.put("noGravity",!arrow.hasGravity());}
+            if(a.name.matches("WaveDogSon[12]?")){item.put("inWater",arrow.isInWater());item.put("noGravity",!arrow.hasGravity());}
             if(arrow.getShooter() instanceof Entity shooter)item.put("shooterId",shooter.getEntityId());arrows.add(item);
         }
         boolean shield=target.hasActiveItem()&&target.getActiveItem().getType()==Material.SHIELD;
@@ -548,12 +548,12 @@ public final class NativeControl extends JavaPlugin implements Listener {
         frame.put("allServerPlayers",Bukkit.getOnlinePlayers().stream().map(this::body).toList());
         frame.put("opponent",target.getName());frame.put("matchId",a.match==null?"fixture-"+a.name:a.match);
         var neural=Bukkit.getPluginManager().getPlugin("WaveDogNeuralFallback");
-        boolean useNeural=!a.name.equals("WaveDogSister");
-        if(a.name.equals("WaveDogFather")){
+        boolean useNeural=!a.name.matches("WaveDogSister[12]?");
+        if(a.name.matches("WaveDogFather[12]?")){
             var practice=CrystalActions.observation(a,target,tick);
             frame.put("crystalPractice",practice);
             useNeural=Boolean.TRUE.equals(practice.get("swordOnly"));
-        }else if(a.name.equals("WaveDogSister"))frame.put("macePractice",SisterActions.observation(a));
+        }else if(a.name.matches("WaveDogSister[12]?"))frame.put("macePractice",SisterActions.observation(a));
         if(useNeural&&neural!=null&&neural.isEnabled())try{
             frame.put("neuralFallback",neural.getClass().getMethod("propose",String.class,Map.class,int.class).invoke(neural,a.name,frame,tick));
         }catch(ReflectiveOperationException error){throw new IllegalStateException("Frozen neural fallback bridge failed",error);}
@@ -565,7 +565,7 @@ public final class NativeControl extends JavaPlugin implements Listener {
     boolean offhand(Actor a,Material type){
         var inv=a.player().getInventory();if(inv.getItemInOffHand().getType()==type)return true;
         if(inv.getItemInOffHand().getType()==Material.TOTEM_OF_UNDYING
-            &&(a.name.equals("WaveDogFather")||a.name.equals("WaveDogSon")))return false;
+            &&(a.name.matches("WaveDogFather[12]?")||a.name.matches("WaveDogSon[12]?")))return false;
         for(int slot=0;slot<36;slot++){var item=inv.getItem(slot);if(item!=null&&item.getType()==type){
             a.handle.stopUsingItem();var old=inv.getItemInOffHand();inv.setItemInOffHand(item);inv.setItem(slot,old);return true;}}
         return false;
@@ -625,7 +625,7 @@ public final class NativeControl extends JavaPlugin implements Listener {
         long id=++a.attackId;
         input(a,Map.of("type","attack_intent","attackId",id,"target",target.getName(),"kind",string(c,"kind","native-son")));
         if(meleeLook!=null)a.player().setRotation(meleeLook.getYaw(),meleeLook.getPitch());
-        else if(!a.name.equals("WaveDogSister"))aim(a,target,false);
+        else if(!a.name.matches("WaveDogSister[12]?"))aim(a,target,false);
         var eye=a.player().getEyeLocation();var b=target.getBoundingBox();
         double distance=reach(a.player(),target);var range=a.player().getAttribute(Attribute.ENTITY_INTERACTION_RANGE);double allowed=Math.min(3,range==null?3:range.getValue());
         var ray=b.rayTrace(eye.toVector(),eye.getDirection(),allowed);
@@ -677,9 +677,11 @@ public final class NativeControl extends JavaPlugin implements Listener {
         // callback. Re-read the accepted entities HERE, while still on the
         // main thread, through the same policy and ordinary attack dedup gate.
         if(!e.isCancelled()&&e.willAttack()&&e.getAttacked() instanceof EnderCrystal){
-            Actor father=actors.get("WaveDogFather");String attacker=e.getPlayer().getName();
-            if(father!=null&&father.active&&(attacker.equals(father.name)||attacker.equals(father.opponent))
-                &&reach(e.getPlayer(),e.getAttacked())>3)e.setCancelled(true);
+            String attacker=e.getPlayer().getName();
+            for(var father:actors.values())if(father.name.matches("WaveDogFather[12]?")&&father.active
+                &&(attacker.equals(father.name)||attacker.equals(father.opponent))&&reach(e.getPlayer(),e.getAttacked())>3){
+                e.setCancelled(true);break;
+            }
         }
         if(!e.isCancelled()&&e.willAttack()&&e.getAttacked() instanceof Player defender){
             var attacker=e.getPlayer();
@@ -688,7 +690,7 @@ public final class NativeControl extends JavaPlugin implements Listener {
                 &&attacker.getName().equals(defending.opponent);
             // Bot strikes already use the same eye-to-box limit in strike().
             if(duelOpponent&&(reach(attacker,defender)>3.0
-                ||defending.name.equals("WaveDogSon")&&!attacker.hasLineOfSight(defender))){
+                ||defending.name.matches("WaveDogSon[12]?")&&!attacker.hasLineOfSight(defender))){
                 e.setCancelled(true);
                 return;
             }
@@ -724,8 +726,7 @@ public final class NativeControl extends JavaPlugin implements Listener {
     @EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true)public void nativeDamageReceipt(EntityDamageEvent e){
         if(e.getDamageSource().getDamageType()==org.bukkit.damage.DamageType.BAD_RESPAWN_POINT
             &&e.getFinalDamage()>0&&e.getEntity() instanceof Player victim){
-            var father=actors.get("WaveDogFather");
-            if(father!=null&&father.active&&!father.frames.isEmpty()
+            for(var father:actors.values())if(father.name.matches("WaveDogFather[12]?")&&father.active&&!father.frames.isEmpty()
                 &&(victim==father.player()||victim.getName().equals(father.opponent))){
                 var sample=new LinkedHashMap<String,Object>();
                 sample.put("type","damage");sample.put("weapon","respawn_anchor");sample.put("victim",victim.getName());
@@ -742,9 +743,10 @@ public final class NativeControl extends JavaPlugin implements Listener {
         }
         if(e instanceof EntityDamageByEntityEvent explosion
             &&explosion.getDamager() instanceof EnderCrystal crystal&&e.getFinalDamage()>0){
-            Actor father=actors.get("WaveDogFather");
-            if(father!=null&&father.active&&!father.frames.isEmpty()&&explosion.getEntity() instanceof Player victim){
-                boolean own=crystal.getScoreboardTags().contains("wavedog-father-crystal");
+            for(var father:actors.values())if(father.name.matches("WaveDogFather[12]?")
+                &&father.active&&!father.frames.isEmpty()&&explosion.getEntity() instanceof Player victim){
+                boolean own=crystal.getScoreboardTags().contains(father.name.equals("WaveDogFather")
+                    ?"wavedog-father-crystal":"wavedog-father-crystal-"+father.name);
                 if(own&&victim.getName().equals(father.opponent)||!own&&victim==father.player()){
                     var sample=Map.of("type","damage","weapon","end_crystal",
                         "attacker",own?father.name:father.opponent,"victim",victim.getName(),
@@ -794,7 +796,7 @@ public final class NativeControl extends JavaPlugin implements Listener {
         var p=a.player();var handle=a.handle;
         handle.exclusiveUseTick=Bukkit.getCurrentTick();
         Material item=p.getActiveItem().getType();
-        boolean father=a.name.equals("WaveDogFather");
+        boolean father=a.name.matches("WaveDogFather[12]?");
         boolean eating=father?CrystalActions.eatingApple(p):UhcTools.eatingApple(p);
         var rangedResult=new LinkedHashMap<String,Object>();
         String ranged=string(c,"ranged","");
@@ -836,15 +838,15 @@ public final class NativeControl extends JavaPlugin implements Listener {
         actual.put("shield",p.isBlocking());actual.put("using",p.hasActiveItem());actual.put("itemUseLocked",true);
         actual.put("physicsTick",handle.lastPhysicsTick);actual.put("forward",handle.zza);actual.put("side",handle.xxa);
         if(eating)actual.put("uhcAction","eat-apple");
-        if(eating&&a.name.equals("WaveDogFather")&&heading.lengthSquared()>.01)actual.put("fatherTerrain","blast-escape-eating");
+        if(eating&&a.name.matches("WaveDogFather[12]?")&&heading.lengthSquared()>.01)actual.put("fatherTerrain","blast-escape-eating");
         return actual;
     }
     Map<String,Object> execute(Actor a,Player target,JsonObject c,int tick){
         primary();Player p=a.player();var handle=a.handle;
-        if(a.name.equals("WaveDogSister"))return SisterActions.execute(this,a,target,c,tick);
-        boolean father=a.name.equals("WaveDogFather");
+        if(a.name.matches("WaveDogSister[12]?"))return SisterActions.execute(this,a,target,c,tick);
+        boolean father=a.name.matches("WaveDogFather[12]?");
         boolean fatherSword=father&&flag(c,"fatherSword");
-        boolean son=a.name.equals("WaveDogSon")&&c.has("uhc");
+        boolean son=a.name.matches("WaveDogSon[12]?")&&c.has("uhc");
         if(father||son)CrystalActions.equipTotem(p);
         var order=son?c.getAsJsonObject("uhc"):null;
         if(handle.handActionLocked())return continueItemUse(a,target,c,order);
@@ -872,13 +874,14 @@ public final class NativeControl extends JavaPlugin implements Listener {
         }
         boolean mining=uhc.startsWith("web-cut")||uhc.equals("web-blocked")||uhc.startsWith("wall-cut")||uhc.equals("wall-blocked")
             ||uhc.startsWith("upper-web-cut")||uhc.equals("upper-web-blocked");
-        if(a.name.equals("WaveDogSon")&&!(mining&&uhc.endsWith("-cutting")))UhcTools.stopMining(a);
+        if(a.name.matches("WaveDogSon[12]?")&&!(mining&&uhc.endsWith("-cutting")))UhcTools.stopMining(a);
         if(uhc.equals("web-withdraw")){
             var away=p.getLocation().toVector().subtract(target.getLocation().toVector()).setY(0);
             if(away.lengthSquared()>.001)away.normalize();
             blockedMelee=new UhcTools.Route(away,uhc);attack=false;
         }
-        boolean utility=mining||Set.of("crit-shield","arrow-shield","ranged-shield","web-shield","apple-cover").contains(uhc);
+        boolean utility=mining||Set.of("crit-shield","arrow-shield","ranged-shield","web-shield","apple-cover","mace-cover",
+            "blast-cover","blast-shield","mace-shield").contains(uhc);
         boolean appleMovement=uhc.equals("apple-retreat");
         boolean crossingWall=uhc.startsWith("wall-cross-");
         boolean wallHop=uhc.equals("wall-hop")||uhc.equals("wall-hop-travel")||crossingWall;
@@ -949,7 +952,11 @@ public final class NativeControl extends JavaPlugin implements Listener {
             var h=c.getAsJsonObject("worldHeading");double hx=number(h,"x",0),hz=number(h,"z",0),yaw=Math.toRadians(p.getYaw());
             forward=-Math.sin(yaw)*hx+Math.cos(yaw)*hz;side=Math.cos(yaw)*hx+Math.sin(yaw)*hz;
         }
-        if(utility){forward=0;side=0;if(shielding&&(!c.has("arrowYaw")||c.get("arrowYaw").isJsonNull()))aim(a,target,false);}
+        if(utility){
+            forward=0;side=0;
+            if(uhc.equals("blast-shield"))UhcTools.faceBlast(a);
+            else if(uhc.equals("mace-shield")||shielding&&(!c.has("arrowYaw")||c.get("arrowYaw").isJsonNull()))aim(a,target,false);
+        }
         String fatherTerrain=blastWait;
         boolean fatherMining=fatherTerrain.endsWith("-cutting");
         if(father&&!fatherMining)UhcTools.stopMining(a);
@@ -1008,7 +1015,7 @@ public final class NativeControl extends JavaPlugin implements Listener {
                     if(handle.usingExclusiveItem())handle.exclusiveUseTick=Bukkit.getCurrentTick();
                 }
             }
-        }else if(!shielding&&ranged.isEmpty()&&!a.name.equals("WaveDogBrother")&&!a.name.equals("WaveDogFather"))offhand(a,Material.SHIELD);
+        }else if(!shielding&&ranged.isEmpty()&&!a.name.equals("WaveDogBrother")&&!a.name.matches("WaveDogFather[12]?"))offhand(a,Material.SHIELD);
         var attacks=new ArrayList<Map<String,Object>>();
         if(attack&&a.lastDispatchTick!=tick){
             float beforeYaw=p.getYaw(),beforePitch=p.getPitch();
@@ -1045,6 +1052,9 @@ public final class NativeControl extends JavaPlugin implements Listener {
         if(!crystalResult.isEmpty())actual.put("crystalResult",crystalResult);
         if(!uhc.isEmpty())actual.put("uhcAction",uhc);
         if(!fatherTerrain.isEmpty())actual.put("fatherTerrain",fatherTerrain);
+        if(a.name.matches("WaveDogSon[12]"))actual.put("uhcLavaTrial",Map.of(
+            "ownFire",p.getFireTicks(),"targetFire",target.getFireTicks(),
+            "ownInLava",p.isInLava(),"targetInLava",target.isInLava(),"buckets",UhcTools.bucketSlots(p)));
         if(son&&(uhc.contains("water")||uhc.contains("lava")||p.getFireTicks()>0))actual.put("uhcBuckets",UhcTools.bucketSlots(p));
         if(son&&(p.isInLava()||p.getFireTicks()>0))actual.put("uhcFire",Map.of("inLava",p.isInLava(),"fireTicks",p.getFireTicks(),
             "inWater",p.isInWater(),"bucketAttempt",UhcTools.bucketAttempt(a)));
@@ -1058,20 +1068,20 @@ public final class NativeControl extends JavaPlugin implements Listener {
             ||action.equals("arrow-fallback")&&(fallback==null||flag(fallback,"shield")));
     }
     @EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true) public void fatherBlockPlaced(BlockPlaceEvent e){
-        var actor=actors.get("WaveDogFather");
-        boolean opponent=actor!=null&&e.getPlayer().getName().equals(actor.opponent);
-        if(actor!=null&&actor.active&&e.canBuild()&&e.getBlockReplacedState().getType().isAir()
-            &&(e.getPlayer()==actor.player()||opponent))
-            CrystalActions.placed(actor,e.getBlockPlaced(),opponent,Bukkit.getCurrentTick());
+        if(!e.canBuild()||!e.getBlockReplacedState().getType().isAir())return;
+        for(var actor:actors.values())if(actor.name.matches("WaveDogFather[12]?")&&actor.active){
+            boolean opponent=e.getPlayer().getName().equals(actor.opponent);
+            if(e.getPlayer()==actor.player()||opponent)CrystalActions.placed(actor,e.getBlockPlaced(),opponent,Bukkit.getCurrentTick());
+        }
     }
     @EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true) public void fatherBlockDrops(BlockDropItemEvent e){
         var actor=actors.get(e.getPlayer().getName());
-        if(actor!=null&&actor.active&&actor.name.equals("WaveDogFather")&&actor.player()==e.getPlayer())
+        if(actor!=null&&actor.active&&actor.name.matches("WaveDogFather[12]?")&&actor.player()==e.getPlayer())
             CrystalActions.minedDrops(actor,e.getBlock(),e.getItems(),Bukkit.getCurrentTick());
     }
     @EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true) public void fatherItemPickup(EntityPickupItemEvent e){
         var actor=actors.get(e.getEntity().getName());
-        if(actor!=null&&actor.active&&actor.name.equals("WaveDogFather")&&actor.player()==e.getEntity())
+        if(actor!=null&&actor.active&&actor.name.matches("WaveDogFather[12]?")&&actor.player()==e.getEntity())
             CrystalActions.pickedMinedDrop(actor,e.getItem(),e.getRemaining());
     }
     @EventHandler(priority=EventPriority.HIGHEST) public void fatherAnchorUse(PlayerInteractEvent event){
@@ -1079,33 +1089,36 @@ public final class NativeControl extends JavaPlugin implements Listener {
             ||event.useInteractedBlock()==Event.Result.DENY||event.getClickedBlock()==null
             ||!(event.getClickedBlock().getBlockData() instanceof org.bukkit.block.data.type.RespawnAnchor anchor))return;
         if(anchor.getCharges()==0&&(event.getItem()==null||event.getItem().getType()!=Material.GLOWSTONE))return;
-        var father=actors.get("WaveDogFather");
-        if(father==null||!father.active||father.handle==null||!event.getPlayer().getName().equals(father.opponent))return;
-        var cover=CrystalActions.coverAnchorClick(father,event.getClickedBlock(),Bukkit.getCurrentTick());
-        if(!cover.isEmpty()&&!father.frames.isEmpty())father.frames.getLast().put("nativeAnchorCover",cover);
+        for(var father:actors.values())if(father.name.matches("WaveDogFather[12]?")&&father.active
+            &&father.handle!=null&&event.getPlayer().getName().equals(father.opponent)){
+            var cover=CrystalActions.coverAnchorClick(father,event.getClickedBlock(),Bukkit.getCurrentTick());
+            if(!cover.isEmpty()&&!father.frames.isEmpty())father.frames.getLast().put("nativeAnchorCover",cover);
+        }
     }
     @EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true) public void uhcWater(PlayerBucketEmptyEvent e){
-        var son=actors.get("WaveDogSon");
-        if(son==null||!son.active||!e.getPlayer().getName().equals(son.opponent))return;
-        if(e.getBucket()==Material.WATER_BUCKET)UhcTools.waterPlaced(son,e.getBlock());
-        else if(e.getBucket()==Material.LAVA_BUCKET)UhcTools.enemyLavaPlaced(son,e.getBlock());
+        for(var son:actors.values()){
+            if(!son.name.matches("WaveDogSon[12]?")||!son.active||!e.getPlayer().getName().equals(son.opponent))continue;
+            if(e.getBucket()==Material.WATER_BUCKET)UhcTools.waterPlaced(son,e.getBlock());
+            else if(e.getBucket()==Material.LAVA_BUCKET)UhcTools.enemyLavaPlaced(son,e.getBlock());
+        }
     }
     @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true) public void uhcBucketFill(PlayerBucketFillEvent e){checkUhcBucket(e);}
     @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true) public void uhcBucketEmpty(PlayerBucketEmptyEvent e){checkUhcBucket(e);}
     @EventHandler(priority=EventPriority.LOWEST) public void allowArenaBucket(PlayerBucketEmptyEvent e){
-        var son=actors.get("WaveDogSon");
+        var son=actors.get(e.getPlayer().getName());
         // Paper initially cancels buckets under spawn protection. The arena's
         // own guard still validates the active match and its temporary blocks.
-        if(e.isCancelled()&&son!=null&&son.player()==e.getPlayer()&&UhcTools.arenaBucketInSpawn(son,e))e.setCancelled(false);
+        if(e.isCancelled()&&son!=null&&son.name.matches("WaveDogSon[12]?")&&son.player()==e.getPlayer()&&UhcTools.arenaBucketInSpawn(son,e))e.setCancelled(false);
     }
     private void checkUhcBucket(PlayerBucketEvent e){
-        var son=actors.get("WaveDogSon");
-        if(son!=null&&son.active&&son.player()==e.getPlayer()&&!UhcTools.acceptsBucket(son,e))e.setCancelled(true);
+        var son=actors.get(e.getPlayer().getName());
+        if(son!=null&&son.name.matches("WaveDogSon[12]?")&&son.active&&son.player()==e.getPlayer()&&!UhcTools.acceptsBucket(son,e))e.setCancelled(true);
     }
     @EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true) public void pearlLand(PlayerTeleportEvent e){
         if(e.getCause()!=PlayerTeleportEvent.TeleportCause.ENDER_PEARL)return;
-        Actor father=actors.get("WaveDogFather");
-        if(father!=null&&father.active&&father.player()==e.getPlayer())CrystalActions.pearlLanded(father);
+        Actor father=actors.get(e.getPlayer().getName());
+        if(father!=null&&father.name.matches("WaveDogFather[12]?")&&father.active
+            &&father.player()==e.getPlayer())CrystalActions.pearlLanded(father);
     }
     @EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true) public void shot(EntityShootBowEvent e){
         for(var a:actors.values())if(a.active&&e.getEntity().getName().equals(a.opponent)){
@@ -1142,7 +1155,8 @@ public final class NativeControl extends JavaPlugin implements Listener {
                     getConfig().set("policy-directory",directory.toString());next=new NativePolicy(this);
                     for(var a:actors.values())if(a.opponent!=null)next.reset(a.name,a.opponent);
                 }catch(Throwable error){if(next!=null)next.close();getConfig().set("policy-directory",previousDirectory);throw error;}
-                var before=policy;policy=next;policySha=args[1];saveConfig();
+                var before=policy;policy=next;policySha=args[1];
+                if(!args[1].equals(System.getProperty("wavedog.practice.policy")))saveConfig();
                 for(var a:actors.values()){hold(a);a.refreshQueued=false;heartbeat(a);}
                 before.close();sender.sendMessage("Native policy reloaded: "+policySha+"; no duel started.");
             }

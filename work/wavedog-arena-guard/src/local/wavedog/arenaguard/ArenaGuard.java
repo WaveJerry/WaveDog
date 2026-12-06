@@ -127,8 +127,26 @@ public final class ArenaGuard extends JavaPlugin implements Listener, CommandExe
     }
     private boolean fighting(){
         if(entry.playerDuelInProgress())return true;
+        for(String mode:List.of("Father","Sister"))for(int i=1;i<=2;i++){
+            var trial=Bukkit.getPluginManager().getPlugin("WaveDog"+mode+"Practice"+i);
+            if(trial==null||!trial.isEnabled())continue;
+            try {
+                var active=trial.getClass().getDeclaredField("active");active.setAccessible(true);
+                var preparing=trial.getClass().getDeclaredField("preparing");preparing.setAccessible(true);
+                if(active.getBoolean(trial)||preparing.getBoolean(trial))return true;
+            }catch(ReflectiveOperationException error){getLogger().severe("Cannot read practice referee: "+error);return true;}
+        }
+        for(String name:List.of("WaveDogSonTrialOne","WaveDogSonTrialTwo")){
+            var trial=Bukkit.getPluginManager().getPlugin(name);
+            if(trial==null||!trial.isEnabled())continue;
+            try {
+                var preparing=trial.getClass().getDeclaredField("preparing");preparing.setAccessible(true);
+                if(preparing.getBoolean(trial))return true;
+            }catch(ReflectiveOperationException error){getLogger().warning("Cannot read UHC preparation: "+error);return true;}
+        }
         for(var entry:Map.of("PunengbhoProtocolCore","WaveDog","WaveDogSonCore","WaveDogSon","WaveDogBrotherCore","WaveDogBrother",
-                "WaveDogFatherCore","WaveDogFather","WaveDogSisterCore","WaveDogSister").entrySet()){
+                "WaveDogFatherCore","WaveDogFather","WaveDogSisterCore","WaveDogSister",
+                "WaveDogSonTrialOne","WaveDogSon1","WaveDogSonTrialTwo","WaveDogSon2").entrySet()){
             String name=entry.getKey();
             var core=Bukkit.getPluginManager().getPlugin(name);
             if(core==null||!core.isEnabled())continue;
@@ -211,6 +229,14 @@ public final class ArenaGuard extends JavaPlugin implements Listener, CommandExe
     private boolean fatherDuel(Player p){
         if(p==null)return false;
         if(entry.activePlayerKit(p).equals("CRYSTAL"))return true;
+        if(p.getName().matches("WaveDogFather[12]")&&p.hasMetadata("wavedog-native-player")){
+            var referee=Bukkit.getPluginManager().getPlugin("WaveDogFatherPractice"+p.getName().charAt(p.getName().length()-1));
+            if(referee!=null&&referee.isEnabled())try{
+                var active=referee.getClass().getDeclaredField("active");active.setAccessible(true);
+                if(active.getBoolean(referee))for(var tag:p.getMetadata("wavedog-duel-owner"))
+                    if(tag.getOwningPlugin()==referee&&tag.asString().equals(p.getName()))return true;
+            }catch(ReflectiveOperationException ignored){}
+        }
         var core=Bukkit.getPluginManager().getPlugin("WaveDogFatherCore");
         if(core==null||!core.isEnabled())return false;
         try{
@@ -226,6 +252,16 @@ public final class ArenaGuard extends JavaPlugin implements Listener, CommandExe
     }
     private boolean uhcDuel(Player player){
         if(entry.activePlayerKit(player).equals("UHC"))return true;
+        String trial=player.getName().equals("WaveDogSon1")?"WaveDogSonTrialOne":
+            player.getName().equals("WaveDogSon2")?"WaveDogSonTrialTwo":"";
+        if(!trial.isEmpty()&&player.hasMetadata("wavedog-native-player")){
+            var referee=Bukkit.getPluginManager().getPlugin(trial);
+            if(referee!=null&&referee.isEnabled())try{
+                var active=referee.getClass().getDeclaredField("active");active.setAccessible(true);
+                for(var tag:player.getMetadata("wavedog-duel-owner"))
+                    if(active.getBoolean(referee)&&tag.getOwningPlugin()==referee&&tag.asString().equals(player.getName()))return true;
+            }catch(ReflectiveOperationException ignored){}
+        }
         var core=Bukkit.getPluginManager().getPlugin("WaveDogSonCore");
         if(core==null||!core.isEnabled())return false;
         try{
@@ -319,6 +355,12 @@ public final class ArenaGuard extends JavaPlugin implements Listener, CommandExe
         if(core!=null&&core.isEnabled())try{
             var state=core.getClass().getDeclaredField("active");state.setAccessible(true);uhc|=state.getBoolean(core);
         }catch(ReflectiveOperationException error){getLogger().fine("UHC core state not available.");}
+        for(String name:List.of("WaveDogSonTrialOne","WaveDogSonTrialTwo")){
+            var trial=Bukkit.getPluginManager().getPlugin(name);
+            if(trial!=null&&trial.isEnabled())try{
+                var active=trial.getClass().getDeclaredField("active");active.setAccessible(true);uhc|=active.getBoolean(trial);
+            }catch(ReflectiveOperationException ignored){}
+        }
         if(!uhc||!temporaryInterior(from)||!temporaryInterior(to))e.setCancelled(true);
     }
     @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true)
