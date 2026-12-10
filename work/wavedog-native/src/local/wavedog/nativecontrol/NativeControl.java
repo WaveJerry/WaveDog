@@ -44,6 +44,7 @@ public final class NativeControl extends JavaPlugin implements Listener {
     final ExecutorService writer=Executors.newSingleThreadExecutor(r->{var t=new Thread(r,"WaveDog-native-persistence");t.setDaemon(true);return t;});
     NativePolicy policy;PerceptionDialogueBridge dialogue;NativeMechanicsProbe fixture;long decisions,lastNanos,peakNanos;String policySha="";boolean failed;
     final class Actor {
+        final PracticePace pace = new PracticePace();
         final String name,channel,coreName,command;final Path runtime,evaluations;
         NativePlayer handle;Plugin core;String token,match,opponent;boolean active,loading;
         int lastDecisionTick=-1,lastAttackTick=-1,lastDispatchTick=-1,lastSwitchTick=-1000,lastSwing=-1000,lastWindTick=-1000,lastAimTick=-1000;
@@ -284,8 +285,20 @@ public final class NativeControl extends JavaPlugin implements Listener {
         a.lastDecisionTick=tick;var frame=frame(a,target,tick);long observed=System.nanoTime();var plan=policy.decide(a.name,frame);long planned=System.nanoTime();
         var row=new LinkedHashMap<String,Object>(frame);row.put("plan",JSON.fromJson(plan,Map.class));
         row.put("backend","server-native");row.put("matchId",a.match);row.put("policySha256",policySha);a.frames.add(row);
+        a.pace.begin(a.match,target,tick);
+        if(a.pace.interval()>0){
+            row.put("practiceReactionTicks",a.pace.interval());
+            if(!a.pace.ready(tick)){
+                row.put("actual",Map.of("practiceHold",true));
+                flushHistory(a);
+                return;
+            }
+        }
         Map<String,Object> actual;a.executing=true;
-        try{actual=execute(a,target,plan.getAsJsonObject("command"),tick);}finally{a.executing=false;}
+        try{
+            actual=execute(a,target,plan.getAsJsonObject("command"),tick);
+            a.pace.adjustSpacing(a,target);
+        }finally{a.executing=false;}
         row.put("actual",actual);
         var command=plan.getAsJsonObject("command");
         if(!flag(command,"fatherSword")||"sword".equals(actual.get("fatherControl")))
@@ -847,6 +860,10 @@ public final class NativeControl extends JavaPlugin implements Listener {
         boolean father=a.name.matches("WaveDogFather[12]?");
         boolean fatherSword=father&&flag(c,"fatherSword");
         boolean son=a.name.matches("WaveDogSon[12]?")&&c.has("uhc");
+        if("legacy86-stun".equals(string(c,"kind",""))&&!getConfig().getBoolean("shield-stun-enabled",true)){
+            c.addProperty("attack",false);
+            c.addProperty("doubleAttack",false);
+        }
         if(father||son)CrystalActions.equipTotem(p);
         var order=son?c.getAsJsonObject("uhc"):null;
         if(handle.handActionLocked())return continueItemUse(a,target,c,order);

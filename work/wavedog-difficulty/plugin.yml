@@ -1,0 +1,8 @@
+name: WaveDogDifficulty
+version: 1.0.0
+main: local.wavedog.practice.Difficulty
+api-version: '1.21'
+commands:
+  wdlevel:
+    description: 查看或设置自己的训练难度
+    usage: /wdlevel [easy|normal|expert]
