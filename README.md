@@ -1,7 +1,8 @@
 # WaveDog
 
-说在最前面：为了更好的体验，建议打开眩晕破盾设置（破盾后可以马上受到击打）
 WaveDog 是一套《我的世界》Java 版 PvP 训练机器人。机器人在 Paper 服务端运行，读取服务端位置、碰撞箱和战斗事件，按不同套件练习盾斧、剑斗、UHC、水晶和重锤。
+
+别忘了允许眩晕破盾，盾斧PvP必备：  config文件夹里面的全服设置：skip-vanilla-damage-tick-when-shield-blocked
 
 **[第一次玩：下载盾斧套件](https://github.com/WaveJerry/WaveDog/raw/refs/heads/main/WaveDog%20Axe%20PvP%201.5.zip)** · **[其他套件下载](docs/安装.md)** · **[把机器人接入自己的插件或 Mod](docs/开发者接入.md)** · **[源码与模型](docs/源码.md)**
 
@@ -62,15 +63,45 @@ Set-Location 'D:\MC\WaveDog-src'
 
 想提前结束，在聊天栏输入 `/wavedog stop`。想看当前有没有对局，输入 `/wavedog status`。其他套件按各自包内的入口开局，实际人数看对应 `manifest.json` 的 `actors`。
 
+## 怎么选训练难度？
+
+安装了 WaveDogDifficulty 的服务器上，每个玩家可以在**开局前**输入 `/wdlevel` 查看自己的档位。第一次进服默认原强度，选择会随玩家保存。
+
+| 聊天栏指令 | 档位 | 机器人多久调整一次动作 | 近身地面横移、后撤修正 |
+| --- | --- | --- | --- |
+| `/wdlevel easy` | 入门 | 每 5 个游戏刻（20 TPS 下约 250 毫秒） | 原输入的 55% |
+| `/wdlevel normal` | 进阶 | 每 3 个游戏刻（约 150 毫秒） | 原输入的 80% |
+| `/wdlevel expert` | 高手（默认） | 按原策略即时响应 | 原输入的 100% |
+
+三档的攻防伤害一致。低档仍持续观察、计算策略，在两次动作更新之间延续原有移动输入。地面近身 5 格内，入门和进阶减少侧移和后撤修正，正向逼近分量保留。盾斧双击破盾默认开启；服主可在 `plugins/WaveDogNativeControl/config.yml` 中显式设置 `shield-stun-enabled: true`，重启生效。
+
+**服主安装**：历史套件 ZIP 需要另装这个插件。在源码根目录用 JDK 21 和 Python 运行下面的命令，把路径换成已启动过一次的 Paper 1.21.11 服务端目录。
+
+```powershell
+python tools/build.py --difficulty --server "D:\MC\Paper" --native "D:\MC\WaveDogKit\plugins\WaveDogNativeControl.jar"
+```
+
+停服，将 `build/WaveDogDifficulty.jar` 和 `build/WaveDogNativeControl.jar` 一起放进服务端的 `plugins`，保留原有配置和套件，再启动。进游戏输入 `/wdlevel` 查看当前档位。[难度命令源码](work/wavedog-difficulty) · [反应和控距实现](work/wavedog-native/src/local/wavedog/nativecontrol/PracticePace.java)
+
+## 盾被斧头打掉后，能否眩晕破盾？
+
+在 Paper **服务端目录**打开 `config/paper-global.yml`，搜索 `skip-vanilla-damage-tick-when-shield-blocked`。它属于已有的 `unsupported-settings` 段，作用于整个服务端，包括真人之间的战斗。修改后要正常停服、保存文件并重启。新练习服（Paper 1.21.11 build 132）当前值如下：
+
+```yaml
+unsupported-settings:
+  skip-vanilla-damage-tick-when-shield-blocked: true
+```
+
+
+**怎样验收**：用玩家举盾正对 WaveDog，观察同一次双击里两次攻击的回执。第一击的 `targetShieldCooldown > 0` 表示盾已进入冷却；还需检查第二击的 `targetDamage > 0` 才能确认立即扣血。本练习服在上述 `true` 配置下，三档实测都出现过第一击伤害 0、盾冷却 100 刻、同刻第二击造成正伤害。射程、朝向和受击状态会影响每次结果。
+
 ## 想给自己的插件或 Mod 加一个挑战按钮？
 
 有现成的 Paper 示例。它新增 `/practiceaxe`，玩家一输入，盾斧核心就按原来的权限、玩家状态和场地条件处理挑战。示例只依赖 Paper API，构建时无需训练模型或引用 WaveDog 内部类。客户端 Mod 可以调用同一条服务器命令。[示例源码](examples/paper-duel/src/example/wavedog/Practice.java) · [编译、安装及客户端接入步骤](docs/开发者接入.md)
 
 ## 已知限制
 
-- 极限控距取决于双方运动、墙边空间、武器蓄力和服务器 tick，实战仍可能被抢先手。
-- 盾牌冷却和近距离射击会压缩躲箭窗口。空中、贴墙和连续弹道需要分别验收。
-- 下载包用于运行冻结策略。续训和复现实验曲线需要另外发布训练检查点、数据及训练配置。
-- 基础快照提供九个插件的源码构建入口。当前原生库针对 Windows x64，已核验版本为 Paper 1.21.11。历史套件的变体和配置随各自发行包提供。五个套件对应不同玩法，暂无统一难度开关。[源码说明](docs/源码.md)
+- 下载包用于运行冻结策略。
+- 完整构建包含九个基础插件和训练难度插件。当前原生库针对 Windows x64，已核验版本为 Paper 1.21.11。历史套件的变体和配置随各自发行包提供。[源码说明](docs/源码.md)
 
 作者 [WaveJerry Zhou](https://github.com/WaveJerry) · [许可证](LICENSE) · [第三方致谢](THIRD_PARTY_NOTICES.md)
