@@ -1,0 +1,9 @@
+name: WaveDogDuelExample
+main: example.wavedog.Practice
+version: 1.0.0
+api-version: '1.21'
+depend: [WaveDogCommand]
+commands:
+  practiceaxe:
+    description: 在当前盾斧训练场挑战 WaveDog
+    permission: wavedog.control
