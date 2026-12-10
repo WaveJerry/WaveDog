@@ -1,5 +1,6 @@
 # WaveDog
 
+说在最前面：为了更好的体验，建议打开眩晕破盾设置（破盾后可以马上受到击打）
 WaveDog 是一套《我的世界》Java 版 PvP 训练机器人。机器人在 Paper 服务端运行，读取服务端位置、碰撞箱和战斗事件，按不同套件练习盾斧、剑斗、UHC、水晶和重锤。
 
 **[第一次玩：下载盾斧套件](https://github.com/WaveJerry/WaveDog/raw/refs/heads/main/WaveDog%20Axe%20PvP%201.5.zip)** · **[其他套件下载](docs/安装.md)** · **[把机器人接入自己的插件或 Mod](docs/开发者接入.md)** · **[源码与模型](docs/源码.md)**
