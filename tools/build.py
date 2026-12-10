@@ -20,11 +20,15 @@ def build(args):
         libraries = [server / "libraries" / line.split()[-1] for line in
                      paper.read("META-INF/libraries.list").decode().splitlines()]
     libraries.append(server / "versions/1.21.11/paper-1.21.11.jar")
-    modules = [ROOT / "examples/paper-duel"] if args.example else sorted(
-        p.parent for p in (ROOT / "work").glob("*/plugin.yml"))
-    if not args.example:
-        if not args.native:
-            raise ValueError("Supply --native with the kit's WaveDogNativeControl.jar (Javet dependency)")
+    if args.example:
+        modules = [ROOT / "examples/paper-duel"]
+    elif args.difficulty:
+        modules = [ROOT / "work/wavedog-difficulty", ROOT / "work/wavedog-native"]
+    else:
+        modules = sorted(p.parent for p in (ROOT / "work").glob("*/plugin.yml"))
+    needs_javet = any(mod.name == "wavedog-native" for mod in modules)
+    if needs_javet and not args.native:
+        raise ValueError("Supply --native with the kit's WaveDogNativeControl.jar (Javet dependency)")
     for dep in libraries:
         if not dep.is_file():
             raise FileNotFoundError(dep)
@@ -36,7 +40,7 @@ def build(args):
     with tempfile.TemporaryDirectory(dir=out) as temp:
         stage = Path(temp)
         # Expose only third-party classes to javac, never old WaveDog bytecode.
-        if not args.example:
+        if needs_javet:
             javet = stage / "dependencies" / "javet.jar"
             javet.parent.mkdir()
             with ZipFile(args.native) as base, ZipFile(javet, "w") as api:
@@ -86,5 +90,7 @@ if __name__ == "__main__":
     cli.add_argument("--server", required=True, type=Path, help="Paper 1.21.11 folder after first startup")
     cli.add_argument("--native", type=Path, help="WaveDogNativeControl.jar from the downloaded Axe kit")
     cli.add_argument("--javac", type=Path, help="path to JDK 21 javac")
-    cli.add_argument("--example", action="store_true", help="build only the Paper example; no WaveDog JAR needed")
+    target = cli.add_mutually_exclusive_group()
+    target.add_argument("--example", action="store_true", help="build only the Paper example")
+    target.add_argument("--difficulty", action="store_true", help="build the difficulty command and its native controller")
     build(cli.parse_args())

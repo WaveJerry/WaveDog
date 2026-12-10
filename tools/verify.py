@@ -29,9 +29,10 @@ def verify_source():
     print(f"Verified native policy bootstrap and {len(manifest['files'])} source files")
     provenance = json.loads((ROOT / "docs/source-provenance.json").read_bytes())
     sources = provenance["mainServerUpdate"]["included"]
-    for path, digest in sources.items():
+    extensions = provenance.get("practiceRevision", {})
+    for path, digest in (sources | extensions).items():
         expect(path, digest, lambda name: (ROOT / name).read_bytes())
-    print(f"Verified {len(sources)} files from the main server snapshot")
+    print(f"Verified {len(sources.keys() - extensions.keys())} unchanged main-server files and {len(extensions)} practice revision files")
 
 
 def verify_zip(path):

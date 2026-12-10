@@ -1,4 +1,8 @@
 {
+  "practiceRevision": {
+    "work/wavedog-native/src/local/wavedog/nativecontrol/NativeControl.java": "9b662a5f2ee907870515c95c88d24ebdcc75e99973f108095feddde67c30fc90",
+    "work/wavedog-native/src/local/wavedog/nativecontrol/PracticePace.java": "0b397f8c660be14e046d4740ae77df832e823508d408f1e31e76719a166918e5"
+  },
   "snapshots": {
     "WaveDog Axe PvP 1.4.zip": {
       "zipSha256": "5cd14580d7d3354497cfdbc3cbff8a94283cbfb628c17f441117aab1a06096a9",
